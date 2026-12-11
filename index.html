@@ -84,15 +84,15 @@ if(S.comV!==3){S.comV=3;S.comPct=0.7865}
 function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
 
 /* ---- datos de PPI ---- */
-var M=null, D=null, items=[], cash=[], rateImplied=null, totalInst=0;
+var M=null, movDone=false, D=null, items=[], cash=[], rateImplied=null, totalInst=0;
 function load(){
   fetch('/api/posiciones').then(function(r){if(r.status===401){location.reload();throw new Error('sesión')}return r.json()}).then(function(d){
     if(d.detail){$('st').textContent='Error: '+d.detail;return}
-    D=d;process();loadMov();$('st').textContent='Datos reales de tu cuenta en PPI · '+new Date().toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit'});
+    D=d;process();movDone=false;loadMov();$('st').textContent='Datos reales de tu cuenta en PPI · '+new Date().toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit'});
     renderAll();
   }).catch(function(e){$('st').textContent='No pude cargar los datos: '+e});
 }
-function loadMov(){fetch('/api/movimientos').then(function(r){return r.json()}).then(function(d){M=d&&!d.detail?d:null;renderAll()}).catch(function(){})}
+function loadMov(){fetch('/api/movimientos').then(function(r){return r.json()}).then(function(d){M=d&&!d.detail?d:null;movDone=true;renderAll()}).catch(function(){movDone=true;renderAll()})}
 function curOf(c){c=String(c||'').toLowerCase();return c.indexOf('dolar')>=0||c.indexOf('usd')>=0?'USD':'ARS'}
 function process(){
   items=[];cash=[];rateImplied=null;totalInst=0;
@@ -149,7 +149,7 @@ function renderResumen(){
   if(!D){return}
   var T=totals(),h='';
   var v=Math.abs(T.res)<1?'Sin variación':(T.res>0?'Ganando':'Perdiendo');
-  h+='<div class="c"><p class="m">Hoy, con lo que compraste y todavía tenés</p><p class="verdict '+cls(T.res)+'">'+v+'</p><p class="big '+cls(T.res)+'">'+sg(T.res)+'</p><p class="m">Se calcula con tus movimientos reales: lo que pagaste con comisiones, lo que vale hoy y los intereses o dividendos que ya cobraste. Todavía no descuenta la comisión de venta, porque no vendiste. El simulador de Vender sí la descuenta, y por eso puede mostrar menos.</p></div>';
+  h+='<div class="c"><p class="m">Hoy, con lo que compraste y todavía tenés</p>'+(movDone?'<p class="verdict '+cls(T.res)+'">'+v+'</p><p class="big '+cls(T.res)+'">'+sg(T.res)+'</p>':'<p class="verdict">Calculando…</p><p class="m">Estoy trayendo tus movimientos de PPI para sumar comisiones e intereses.</p>')+'<p class="m">Se calcula con tus movimientos reales: lo que pagaste con comisiones, lo que vale hoy y los intereses o dividendos que ya cobraste. Todavía no descuenta la comisión de venta, porque no vendiste. El simulador de Vender sí la descuenta, y por eso puede mostrar menos.</p></div>';
   h+='<div class="c"><div class="r"><span>Tu plata total en PPI</span><b>'+ars(T.patr)+'</b></div><div class="r"><span>Invertida</span><b>'+ars(T.val)+'</b></div><div class="r"><span>Quieta (efectivo)</span><b>'+ars(T.cash)+'</b></div>'
    +(T.rate?'<div class="r"><span class="m">Dólar usado para convertir</span><b>'+ars(T.rate)+'</b></div>':'<p class="note">No pude calcular el dólar. Cargalo en la pestaña Reparto para ver todo en pesos.</p>')+'</div>';
   h+='<p class="m">Costo por operación que uso en los cálculos: <b>'+f2(S.comPct)+'%</b> en CEDEARs (comisión de PPI más derechos de mercado, con IVA) y 0,61% en obligaciones negociables. Se cambia en la pestaña Vender.</p>';
