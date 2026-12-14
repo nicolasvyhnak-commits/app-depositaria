@@ -5,7 +5,6 @@ from datetime import datetime
 import io
 from fpdf import FPDF
 import altair as alt
-import hmac
 
 # --- CONFIGURACIÓN DEPOSITARIA ---
 EMPLEADOS = [
@@ -19,18 +18,8 @@ EMPLEADOS = [
 ADMINS = ["Veronica Marasi", "Edgar Galli"]
 TIPO_VACACIONES = "Vacaciones de año anterior"
 TIPOS_SUMAN_HORAS = ["Guardia", "Feriado Trabajado", TIPO_VACACIONES]
+PASSWORD_ADMIN = "mariva2026" 
 
-# La clave de administrador se lee de Streamlit Secrets (nunca en el código).
-# En Streamlit Cloud: Settings > Secrets, agregar al final:
-# [admin]
-# password = "la-clave-nueva"
-def obtener_clave_admin():
-    try:
-        return str(st.secrets["admin"]["password"])
-    except Exception:
-        return None
-
-PASSWORD_ADMIN = obtener_clave_admin()
 
 st.set_page_config(page_title="Sistema de Guardias - Depositaria", layout="wide")
 
@@ -234,9 +223,7 @@ if user_sel != "Seleccionar...":
         with st.expander("🔐 Administrador / Auditoría", expanded=True):
             pass_input = st.text_input("Contraseña de seguridad:", type="password")
             if st.button("Ingresar Sistema"):
-                if not PASSWORD_ADMIN:
-                    st.error("Falta configurar la clave de administrador en Secrets.")
-                elif hmac.compare_digest(pass_input.encode("utf-8"), PASSWORD_ADMIN.encode("utf-8")):
+                if pass_input == PASSWORD_ADMIN:
                     st.session_state["admin_logueado"] = True
                     st.success("Acceso concedido.")
                     st.rerun()
