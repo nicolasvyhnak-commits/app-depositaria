@@ -5,6 +5,7 @@ from datetime import datetime
 import io
 from fpdf import FPDF
 import altair as alt
+import hmac
 
 # --- CONFIGURACIÓN DEPOSITARIA ---
 EMPLEADOS = [
@@ -16,7 +17,20 @@ EMPLEADOS = [
     "Veronica Marasi"
 ]
 ADMINS = ["Veronica Marasi", "Edgar Galli"]
-PASSWORD_ADMIN = "mariva2026" 
+TIPO_VACACIONES = "Vacaciones de año anterior"
+TIPOS_SUMAN_HORAS = ["Guardia", "Feriado Trabajado", TIPO_VACACIONES]
+
+# La clave de administrador se lee de Streamlit Secrets (nunca en el código).
+# En Streamlit Cloud: Settings > Secrets, agregar al final:
+# [admin]
+# password = "la-clave-nueva"
+def obtener_clave_admin():
+    try:
+        return str(st.secrets["admin"]["password"])
+    except Exception:
+        return None
+
+PASSWORD_ADMIN = obtener_clave_admin()
 
 st.set_page_config(page_title="Sistema de Guardias - Depositaria", layout="wide")
 
@@ -34,7 +48,7 @@ df = cargar_datos()
 # --- LÓGICA DE SALDOS Y MÉTRICAS ---
 def obtener_resumen(nombre):
     user_df = df[(df["Empleado"] == nombre) & (df["Estado"] == "Aprobado")]
-    h_ganadas = user_df[user_df["Tipo"] == "Guardia"]["Horas"].sum()
+    h_ganadas = pd.to_numeric(user_df[user_df["Tipo"].isin(TIPOS_SUMAN_HORAS)]["Horas"], errors="coerce").fillna(0).sum()
     d_usados = len(user_df[user_df["Tipo"] == "Día Tomado"])
     
     balance = h_ganadas - (d_usados * 8)
@@ -137,30 +151,32 @@ def generar_reporte_pdf(empleado_filtro=None):
         pdf.set_text_color(0, 0, 0)
         pdf.ln(4)
         
-        guardias = emp_df[emp_df["Tipo"] == "Guardia"]
+        guardias = emp_df[emp_df["Tipo"].isin(TIPOS_SUMAN_HORAS)]
         pdf.set_font("Helvetica", "B", 10)
         pdf.set_text_color(60, 60, 60)
-        pdf.cell(0, 6, clean_txt("   > Detalle Cronologico de Guardias Realizadas:"), ln=True)
+        pdf.cell(0, 6, clean_txt("   > Detalle Cronologico de Guardias, Feriados y Vacaciones de año anterior:"), ln=True)
         
         if not guardias.empty:
             pdf.set_font("Helvetica", "B", 9)
             pdf.set_fill_color(235, 235, 235)
             pdf.cell(10, 6, "", ln=False) 
-            pdf.cell(60, 6, clean_txt("Fecha (Año-Mes-Dia)"), border=1, fill=True, align="C")
-            pdf.cell(60, 6, clean_txt("Horas Computadas"), border=1, fill=True, align="C")
+            pdf.cell(50, 6, clean_txt("Fecha (Año-Mes-Dia)"), border=1, fill=True, align="C")
+            pdf.cell(60, 6, clean_txt("Concepto"), border=1, fill=True, align="C")
+            pdf.cell(50, 6, clean_txt("Horas Computadas"), border=1, fill=True, align="C")
             pdf.ln()
             
             pdf.set_font("Helvetica", "", 9)
             for _, row in guardias.iterrows():
                 pdf.cell(10, 6, "", ln=False)
-                pdf.cell(60, 6, clean_txt(row["Fecha_Fmt"]), border=1, align="C")
-                pdf.cell(60, 6, f"+{row['Horas']} hs", border=1, align="C")
+                pdf.cell(50, 6, clean_txt(row["Fecha_Fmt"]), border=1, align="C")
+                pdf.cell(60, 6, clean_txt(row["Tipo"]), border=1, align="C")
+                pdf.cell(50, 6, f"+{int(float(row['Horas']))} hs", border=1, align="C")
                 pdf.ln()
         else:
             pdf.set_font("Helvetica", "I", 9)
             pdf.set_text_color(130, 130, 130)
             pdf.cell(10, 6, "", ln=False)
-            pdf.cell(0, 6, clean_txt("No registra guardias aprobadas."), ln=True)
+            pdf.cell(0, 6, clean_txt("No registra guardias, feriados ni vacaciones de año anterior aprobados."), ln=True)
             pdf.set_text_color(0, 0, 0)
             
         pdf.ln(4)
@@ -218,7 +234,9 @@ if user_sel != "Seleccionar...":
         with st.expander("🔐 Administrador / Auditoría", expanded=True):
             pass_input = st.text_input("Contraseña de seguridad:", type="password")
             if st.button("Ingresar Sistema"):
-                if pass_input == PASSWORD_ADMIN:
+                if not PASSWORD_ADMIN:
+                    st.error("Falta configurar la clave de administrador en Secrets.")
+                elif hmac.compare_digest(pass_input.encode("utf-8"), PASSWORD_ADMIN.encode("utf-8")):
                     st.session_state["admin_logueado"] = True
                     st.success("Acceso concedido.")
                     st.rerun()
@@ -368,7 +386,7 @@ if user_sel != "Seleccionar...":
     # --- RESTO DE PESTAÑAS (CARGA, VALIDACIONES, REPORTE ADMIN NORMAL) ---
     if "➕ Cargar Movimientos" in t_dict:
         with t_dict["➕ Cargar Movimientos"]:
-            col_g, col_d = st.columns(2)
+            col_g, col_f, col_d = st.columns(3)
             with col_g:
                 st.subheader("Registrar Guardia")
                 st.write("Suma +2 horas extras para aprobación.")
@@ -377,6 +395,27 @@ if user_sel != "Seleccionar...":
                     nueva = pd.DataFrame([{"Empleado": user_sel, "Fecha": f_g.strftime("%d/%m/%Y"), "Tipo": "Guardia", "Horas": 2, "Estado": "Pendiente"}])
                     conn.update(data=pd.concat([df, nueva], ignore_index=True))
                     st.toast("Guardia enviada.")
+                    st.rerun()
+            
+            with col_f:
+                st.subheader("Registrar Feriado Trabajado")
+                st.write("Suma +8 horas (1 día entero) para aprobación.")
+                f_f = st.date_input("Fecha del feriado trabajado:", datetime.now(), key="fecha_feriado")
+                if st.button("Enviar Feriado para Revisión"):
+                    nueva = pd.DataFrame([{"Empleado": user_sel, "Fecha": f_f.strftime("%d/%m/%Y"), "Tipo": "Feriado Trabajado", "Horas": 8, "Estado": "Pendiente"}])
+                    conn.update(data=pd.concat([df, nueva], ignore_index=True))
+                    st.toast("Feriado trabajado enviado.")
+                    st.rerun()
+                
+                st.markdown("---")
+                st.subheader("Vacaciones de Año Anterior")
+                st.write("Suma 8 horas por cada día, para aprobación.")
+                cant_vac = st.number_input("Cantidad de días:", min_value=1, max_value=60, value=1, step=1, key="cant_vacaciones")
+                f_v = st.date_input("Fecha de carga:", datetime.now(), key="fecha_vacaciones")
+                if st.button("Enviar Vacaciones para Revisión"):
+                    nueva = pd.DataFrame([{"Empleado": user_sel, "Fecha": f_v.strftime("%d/%m/%Y"), "Tipo": TIPO_VACACIONES, "Horas": int(cant_vac) * 8, "Estado": "Pendiente"}])
+                    conn.update(data=pd.concat([df, nueva], ignore_index=True))
+                    st.toast(f"Vacaciones de año anterior enviadas ({int(cant_vac)} días).")
                     st.rerun()
             
             with col_d:
