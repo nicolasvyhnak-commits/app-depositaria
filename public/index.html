@@ -275,6 +275,7 @@ function vInicio(){
       <div class="muted">Vence el ${fechaCorta(venceDe(D.tarjetas[0].id,mP))}. Cuando pase esa fecha, sus compras dejan de aparecer.</div></div>` + cardEfectivo(mP, pp, ep); }
   return `
   ${cerrado}
+  ${(D.presu||[]).some(p=>p.revisar)?`<div class="aviso" onclick="mesPresu='${((D.presu||[]).filter(p=>p.revisar).map(p=>p.mes).sort().pop())}';ir('mes')">Llegaron facturas de servicios con algo para revisar en la pestaña Mes. Tocá acá.</div>`:''}
   ${rev?`<div class="aviso" onclick="ir('compras')">Tenés ${rev} ${rev===1?'compra':'compras'} para revisar (cuotas o de quién es). Tocá acá.</div>`:''}
   <div class="card"><h2>Resumen de ${mesNom(mA)}</h2>
     <div class="big">${fmt(t.ars)}</div>${t.usd?`<div class="muted">+ ${usd(t.usd)}</div>`:''}
@@ -363,7 +364,7 @@ const FIJOS = ['conect','casa','educ','prest','auto'];
 let mesPresu = null;
 function valorPresu(m, con){
   const f = (D.presu||[]).find(p=>p.mes===m && p.concepto===con);
-  if (f) return {v:f.monto, app:false};
+  if (f) return {v:f.monto, app:false, origen:f.origen||'manual', revisar:!!f.revisar, nota:f.nota||''};
   if (TARJ_APP[con] && m >= PRIMER_MES_APP) return {v: totales(m).porTarjeta[TARJ_APP[con]]||0, app:true};
   return {v:null, app:false};
 }
@@ -404,7 +405,7 @@ function vMes(){
   CATS.forEach(([cat,nom]) => {
     const cons = conceptos(m,cat);
     h += `<div class="card"><h2>${nom} · ${fmt(r.porCat[cat])}</h2>${cons.map(con=>{ const x=valorPresu(m,con);
-      return `<div class="row" onclick="${x.app?`toast('Sale de las compras cargadas en la app')`:`editarPresu('${m}','${cat}','${esc(con).replace(/'/g,"\\'")}')`}"><span>${esc(con)}${x.app?' <span class="chip">de la app</span>':''}${con==='Visa Banco Ciudad'?' <span class="chip meli">Meli</span>':''}</span><b>${x.v===null?'<span class="muted">—</span>':fmt(x.v)}</b></div>`; }).join('')}
+      return `<div class="row" onclick="${x.app?`toast('Sale de las compras cargadas en la app')`:`editarPresu('${m}','${cat}','${esc(con).replace(/'/g,"\\'")}')`}"><span>${esc(con)}${x.app?' <span class="chip">de la app</span>':''}${x.origen==='factura'?' <span class="chip">factura</span>':''}${x.revisar?' <span class="chip rev">revisar</span>':''}${con==='Visa Banco Ciudad'?' <span class="chip meli">Meli</span>':''}${x.revisar&&x.nota?`<br><span class="muted">${esc(x.nota)}</span>`:''}</span><b>${x.v===null?'<span class="muted">—</span>':fmt(x.v)}</b></div>`; }).join('')}
       ${cat==='otros'||cat==='ingreso'?`<div style="text-align:right;margin-top:6px"><span class="chip" onclick="nuevoConcepto('${m}','${cat}')">+ agregar</span></div>`:''}</div>`;
   });
   const s = topeSugerido();
@@ -416,13 +417,13 @@ function vMes(){
 }
 function editarPresu(m, cat, con){
   const x = valorPresu(m, con);
-  pedir(`${con} · ${mesNom(m)}`, x.v===null?'':x.v, v => store.presu({mes:m, concepto:con, categoria:cat, monto: v===''?null:Number(v)}));
+  pedir(`${con} · ${mesNom(m)}${x.revisar?' (al guardar queda revisado)':''}`, x.v===null?'':x.v, v => store.presu({mes:m, concepto:con, categoria:cat, monto: v===''?null:Number(v), origen: x.origen==='factura' && Number(v)===x.v ? 'factura' : 'manual', revisar:false, nota:null}));
 }
 function nuevoConcepto(m, cat){ pedir(cat==='ingreso'?'Nombre del ingreso':'Nombre del gasto', '', async v=>{ v=(v||'').trim(); if(!v) return; setTimeout(()=>editarPresu(m,cat,v),50); }, 'text'); }
 async function copiarMes(m){
   const ant = addMes(m,-1); const filas = (D.presu||[]).filter(p=>p.mes===ant && p.categoria!=='tarjetas' && p.concepto!=='Extra / Bono' && p.monto>0);
   if (!filas.length) return toast('No hay datos en '+mesNom(ant));
-  try { for (const f of filas) await store.presu({...f, mes:m}); toast('Copiado, cambiá lo que sea distinto'); render(); } catch(e){ err(e) }
+  try { for (const f of filas) await store.presu({mes:m, concepto:f.concepto, categoria:f.categoria, monto:f.monto, origen:'manual', revisar:false, nota:null}); toast('Copiado, cambiá lo que sea distinto'); render(); } catch(e){ err(e) }
 }
 async function usarTope(t){ try { await store.config('tope_mensual', t); toast('Tope de cuotas: '+fmt(t)); render(); } catch(e){ err(e) } }
 
