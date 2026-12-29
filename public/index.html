@@ -418,6 +418,17 @@ async function guardarForm(){
   if (!viejo(c)) c.monto_cuota = Math.round(t/c.cuotas*100)/100;
   if (!viejo(c) || !c.primer_mes) c.primer_mes = mesResumen(c.tarjeta_id, c.fecha);
   c.revisar = false;
+  if (!c.id) {   // si el aviso del banco ya la cargó, no la duplico
+    const dias = (a,b) => Math.abs((new Date(a) - new Date(b))/86400000);
+    const igual = D.compras.find(x => x.tarjeta_id===c.tarjeta_id && dias(x.fecha,c.fecha)<=1 && Math.abs(x.monto_cuota*x.cuotas - t)<=1);
+    if (igual) {
+      return preguntar(`Ya está cargada: ${esc(igual.comercio)} del ${fechaCorta(igual.fecha)} por ${fmt(t)}. ¿Le pongo estos datos (cuotas y de quién) en vez de cargarla de nuevo?`, async ()=>{
+        const u = {...igual, cuotas:c.cuotas, monto_cuota:c.monto_cuota, de_quien:c.de_quien, revisar:false};
+        if (c.comercio && c.comercio!=='Compra') u.comercio = c.comercio;
+        try { await store.guardarCompra(u); toast('Actualizada, sin duplicar'); render(); } catch(e){ err(e) }
+      }, 'Sí, usar esa');
+    }
+  }
   try { await store.guardarCompra(c); cerrar(); toast('Guardado'); render(); } catch(e){ err(e) }
 }
 function borrarForm(){ const id=form.c.id; preguntar('¿Borro esta compra?', ()=>borrarFormOk(id), 'Borrar'); }
