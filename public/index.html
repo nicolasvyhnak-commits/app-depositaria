@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0f2a5c">
+<meta name="theme-color" content="#14532d">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>Mis tarjetas</title>
-<meta name="claude:search" content="App para el celular que muestra el resumen de las tarjetas de crédito del mes, las cuotas comprometidas en los próximos 12 meses y cuánto queda para gastar según un tope. Permite marcar con un tilde lo que ya se apartó en efectivo y llevar lo que un familiar debe devolver. Estilo de app bancaria simple, azul y blanco.">
+<meta name="claude:search" content="App para el celular que muestra el resumen de las tarjetas de crédito del mes, las cuotas comprometidas en los próximos 12 meses y cuánto queda para gastar según un tope. Permite marcar con un tilde lo que ya se apartó en efectivo y llevar lo que un familiar debe devolver. Estilo de app bancaria simple, verde y blanco.">
 <style>
 html{color-scheme:light}
-:root{--azul:#0f2a5c;--azul2:#1d4ed8;--fondo:#f3f5f9;--card:#fff;--txt:#152033;--sec:#5b6577;--borde:#e3e7ef;--verde:#0f8a4b;--rojo:#c0392b;--amarillo:#b7791f;--her:#7c3aed}
+:root{--azul:#14532d;--azul2:#15803d;--fondo:#f3f5f9;--card:#fff;--txt:#152033;--sec:#5b6577;--borde:#e3e7ef;--verde:#0f8a4b;--rojo:#c0392b;--amarillo:#b7791f;--her:#7c3aed}
 *{box-sizing:border-box}
 body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:var(--fondo);color:var(--txt);font-size:15px}
 header{background:var(--azul);color:#fff;padding:14px 16px 12px;position:sticky;top:0;z-index:5}
@@ -27,7 +27,7 @@ main{padding:12px 12px 96px;max-width:560px;margin:0 auto}
 .bar>div{height:100%;background:var(--verde)}
 .bar.mal>div{background:var(--rojo)}
 .btn{display:block;width:100%;border:0;border-radius:12px;padding:13px;font-size:15px;font-weight:600;background:var(--azul2);color:#fff;margin-top:10px;cursor:pointer}
-.btn.sec{background:#e8edf7;color:var(--azul)}
+.btn.sec{background:#e6f2ea;color:var(--azul)}
 .btn.peligro{background:#fbe9e7;color:var(--rojo)}
 .chip{display:inline-block;font-size:11px;padding:2px 7px;border-radius:10px;background:#eef1f7;color:var(--sec);margin-left:4px;white-space:nowrap}
 .chip.her{background:#efe7fd;color:var(--her)}.chip.meli{background:#e6f4ec;color:var(--verde)}.chip.rev{background:#fff4dc;color:var(--amarillo)}
@@ -42,7 +42,7 @@ nav{position:fixed;bottom:0;left:0;right:0;background:#fff;border-top:1px solid 
 nav button{flex:1;border:0;background:none;padding:9px 0 8px;font-size:11px;color:var(--sec);cursor:pointer}
 nav button b{display:block;font-size:19px;margin-bottom:2px}
 nav button.on{color:var(--azul2);font-weight:600}
-.fab{position:fixed;right:16px;bottom:78px;background:var(--azul2);color:#fff;border:0;border-radius:28px;padding:14px 20px;font-size:15px;font-weight:600;box-shadow:0 4px 12px rgba(29,78,216,.35);z-index:6;cursor:pointer}
+.fab{position:fixed;right:16px;bottom:78px;background:var(--azul2);color:#fff;border:0;border-radius:28px;padding:14px 20px;font-size:15px;font-weight:600;box-shadow:0 4px 12px rgba(21,128,61,.35);z-index:6;cursor:pointer}
 .sheet-bg{position:fixed;inset:0;background:rgba(10,20,40,.45);z-index:10;display:flex;align-items:flex-end;justify-content:center}
 .sheet{background:#fff;width:100%;max-width:560px;border-radius:18px 18px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom));max-height:92vh;overflow:auto}
 .sheet h3{margin:0 0 12px;font-size:18px}
@@ -338,7 +338,7 @@ function vCuotas(){
   const datos = meses.map(m => { const t=totales(m); return {m, nos: t.cuotasNos, her: t.cuotasHer}; });
   const max = Math.max(1, ...datos.map(d=>d.nos+d.her), tope||0);
   let h = `<div class="card"><h2>Cuotas que ya tenés por mes</h2>
-    <div class="muted" style="margin-bottom:6px">Azul: vos y Meli. Violeta: tu familia (no cuenta para el tope).${tope?` A la derecha, lo que te queda de tu tope de ${fmt(tope)}.`:''}</div>
+    <div class="muted" style="margin-bottom:6px">Verde: vos y Meli. Violeta: tu familia (no cuenta para el tope).${tope?` A la derecha, lo que te queda de tu tope de ${fmt(tope)}.`:''}</div>
     ${datos.map(d=>{ const q = tope ? tope-d.nos : null; return `<div class="mes" onclick="verMes('${d.m}')"><div class="lbl">${mesCorto(d.m)}</div>
       <div class="barra"><div class="a" style="width:${d.nos/max*100}%"></div><div class="h" style="width:${d.her/max*100}%"></div></div>
       <div class="val ${q!==null?(q<0?'rojo':'verde'):''}">${q!==null?(q<0?'-'+fmt(-q).slice(0):fmt(q)):fmt(d.nos+d.her)}</div></div>`; }).join('')}
