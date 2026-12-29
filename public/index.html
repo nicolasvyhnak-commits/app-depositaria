@@ -171,6 +171,15 @@ function proxCierre(tid){
   if (!cs.length) return null; const ult=cs[cs.length-1]; let k=1; while(addMonthsDate(ult.cierre,k)<f) k++;
   return {tarjeta_id:tid, cierre:addMonthsDate(ult.cierre,k), vence:addMonthsDate(ult.vence,k), estimado:true};
 }
+// Fecha de vencimiento del resumen del mes m (YYYY-MM) para una tarjeta.
+function venceDe(tid, m){
+  const cs = D.cierres.filter(c=>c.tarjeta_id===tid).sort((a,b)=>a.cierre.localeCompare(b.cierre));
+  const c = cs.find(c=>c.vence.slice(0,7)===m); if (c) return c.vence;
+  if (!cs.length) return m+'-10';
+  const ult = cs[cs.length-1]; return addMonthsDate(ult.vence, difMes(ult.vence.slice(0,7), m));
+}
+// Resumen ya cerrado que todavía no venció (se muestra hasta que se paga). Después desaparece de la vista.
+function mesPorPagar(){ const mA=mesAbierto(), m=addMes(mA,-1); return D.tarjetas.some(t=>venceDe(t.id,m)>=hoy()) && D.compras.some(c=>cuotaEn(c,m)>0) ? m : null; }
 const mesAbierto = () => D.tarjetas.map(t=>mesResumen(t.id, hoy())).sort()[0];
 const desde = c => c.cuota_desde || 1;
 const restantes = c => c.cuotas - desde(c) + 1;           // cuotas que se pagan desde primer_mes
@@ -179,6 +188,8 @@ const viejo = c => !!c.plan_previo || desde(c) > 1;        // plan que ya venía
 const cuotaEn = (c,m) => { const k=difMes(c.primer_mes,m); return (k>=0 && k<restantes(c)) ? c.monto_cuota : 0; };
 const nroCuota = (c,m) => desde(c)+difMes(c.primer_mes,m);
 const totalPend = c => c.monto_cuota*restantes(c);
+const ultimoMes = c => addMes(c.primer_mes, restantes(c)-1);
+const vigente = c => ultimoMes(c) >= (mesPorPagar() || mesAbierto());   // si ya se pagó, no se muestra
 function delMes(m, filtro){
   return D.compras.filter(c => cuotaEn(c,m)>0 && (!filtro || filtro(c)));
 }
@@ -231,7 +242,7 @@ function ir(v){ vista=v; mesSel=null; render(); window.scrollTo(0,0); }
 function vInicio(){
   const mA = mesAbierto(), t = totales(mA), e = efectivo(mA);
   const tope = D.config.tope_mensual ? Number(D.config.tope_mensual) : null;
-  const rev = D.compras.filter(c=>c.revisar).length;
+  const rev = D.compras.filter(c=>c.revisar && vigente(c)).length;
   const pend = e.unpago.filter(c=>!c.apartado);
   let gastar;
   if (tope) {
@@ -244,7 +255,13 @@ function vInicio(){
     gastar = `<div class="muted">Poné cuánto querés gastar por mes con las tarjetas y te digo cuánto te queda.</div>
       <button class="btn sec" onclick="editarTope()">Poner mi tope mensual</button>`;
   }
+  const mP = mesPorPagar();
+  let cerrado = '';
+  if (mP) { const tp=totales(mP), ep=efectivo(mP), pp=ep.unpago.filter(c=>!c.apartado);
+    cerrado = `<div class="card"><h2>Resumen de ${mesNom(mP)}: ya cerró</h2><div class="big">${fmt(tp.ars)}</div>
+      <div class="muted">Vence el ${fechaCorta(venceDe(D.tarjetas[0].id,mP))}. Cuando pase esa fecha, sus compras dejan de aparecer.</div></div>` + cardEfectivo(mP, pp, ep); }
   return `
+  ${cerrado}
   ${rev?`<div class="aviso" onclick="ir('compras')">Tenés ${rev} ${rev===1?'compra':'compras'} para revisar (cuotas o de quién es). Tocá acá.</div>`:''}
   <div class="card"><h2>Resumen de ${mesNom(mA)}</h2>
     <div class="big">${fmt(t.ars)}</div>${t.usd?`<div class="muted">+ ${usd(t.usd)}</div>`:''}
@@ -254,7 +271,10 @@ function vInicio(){
     ${t.her?`<div class="row"><span class="muted">De eso, de tu hermana</span><span style="color:var(--her)">${fmt(t.her)}</span></div>`:''}
   </div>
   <div class="card"><h2>¿Puedo gastar?</h2>${gastar}</div>
-  <div class="card"><h2>Efectivo para la Visa de ${mesNom(mA)}</h2>
+  ${cardEfectivo(mA, pend, e)}`;
+}
+function cardEfectivo(mA, pend, e){
+  return `<div class="card"><h2>Efectivo para la Visa de ${mesNom(mA)}</h2>
     <div class="row"><span>Compras en 1 pago</span><b>${fmt(e.total)}</b></div>
     <div class="row"><span>Ya apartaste</span><b class="verde">${fmt(e.apartado)}</b></div>
     ${e.sobra>0?`<div class="row"><span>Te sobran</span><b class="verde">${fmt(e.sobra)}</b></div>`:`<div class="row"><span>Te falta apartar</span><b class="${e.falta?'rojo':'verde'}">${fmt(e.falta)}</b></div>`}
@@ -280,8 +300,9 @@ const esc = s => String(s||'').replace(/[&<>"]/g, ch=>({'&':'&amp;','<':'&lt;','
 
 function vCompras(){
   const mA = mesAbierto();
-  const rev = D.compras.filter(c=>c.revisar);
-  const meses = [mA, addMes(mA,1)];
+  const rev = D.compras.filter(c=>c.revisar && vigente(c));
+  const mP = mesPorPagar();
+  const meses = mP ? [mP, mA, addMes(mA,1)] : [mA, addMes(mA,1)];
   const futuras = D.compras.filter(c => c.primer_mes > addMes(mA,1));
   let h = '';
   if (rev.length) h += `<div class="sec-tit">Para revisar: ¿en cuotas? ¿de quién es?</div><div class="card">${rev.map(c=>itemHTML(c, c.primer_mes)).join('')}</div>`;
@@ -338,7 +359,7 @@ function vAjustes(){
   <div class="card"><h2>Cierres y vencimientos</h2>
     ${D.tarjetas.map(t=>{const p=proxCierre(t.id); return `<div class="row"><span>${t.nombre} ${t.ultimos4}<br><span class="muted">cierra ${p?fechaCorta(p.cierre):'-'} · vence ${p?fechaCorta(p.vence):'-'}${p&&p.estimado?' (estimado)':''}</span></span><button class="chip" onclick="editarCierre('${t.id}')">cambiar</button></div>`;}).join('')}
     <div class="muted" style="margin-top:6px">Cuando sale un resumen nuevo, poné la fecha del próximo cierre así las compras caen en el mes correcto.</div></div>
-  ${PREVIEW?'':'<button class="btn sec" onclick="salir()">Cerrar sesión</button>'}`;
+  ${PREVIEW?'':'<button class="btn sec" onclick="cambiarClave()">Cambiar contraseña</button><button class="btn sec" onclick="salir()">Cerrar sesión</button>'}`;
 }
 
 // ===== Acciones =====
@@ -431,29 +452,50 @@ function abrirDevolucion(){
 function borrarDev(id){ preguntar('¿Borro esta devolución?', ()=>borrarDevOk(id), 'Borrar'); }
 async function borrarDevOk(id){ try{ await store.borrarDevolucion(id); render(); }catch(e){err(e)} }
 
-// ===== Inicio de sesión =====
-function vLogin(msg){
+// ===== Inicio de sesión (solo contraseña) =====
+const TJ_EMAIL = window.TJ_EMAIL || 'nico@mis-tarjetas.app';   // usuario interno, no recibe mails
+async function vLogin(msg){
+  let tiene = true;
+  try { const r = await sb.rpc('tj_tiene_clave'); if (!r.error) tiene = !!r.data; } catch(e){}
   $('#app').innerHTML = `<header><h1>Mis tarjetas</h1></header><div class="login"><div class="card">
-    <h2>Entrar</h2>${msg?`<div class="aviso">${msg}</div>`:''}
-    <label>Mail</label><input id="l-mail" type="email" autocomplete="username">
-    <label>Contraseña</label><input id="l-pass" type="password" autocomplete="current-password">
-    <button class="btn" onclick="entrar()">Entrar</button>
-    <button class="btn sec" onclick="crearCuenta()">Es la primera vez: crear mi acceso</button></div></div>`;
+    ${tiene ? `<h2>Entrar</h2>${msg?`<div class="aviso">${msg}</div>`:''}
+      <label>Contraseña</label><input id="l-pass" type="password" autocomplete="current-password" onkeydown="if(event.key==='Enter')entrar()">
+      <button class="btn" onclick="entrar()">Entrar</button>`
+    : `<h2>Creá tu contraseña</h2>${msg?`<div class="aviso">${msg}</div>`:''}
+      <div class="muted">Es la única vez. Después entrás solo con esta contraseña.</div>
+      <label>Contraseña (6 o más caracteres)</label><input id="l-pass" type="password" autocomplete="new-password">
+      <label>Repetila</label><input id="l-pass2" type="password" autocomplete="new-password">
+      <button class="btn" onclick="crearClave()">Crear y entrar</button>`}
+  </div></div>`;
 }
 async function entrar(){
-  const {error} = await sb.auth.signInWithPassword({email:$('#l-mail').value.trim(), password:$('#l-pass').value});
-  if (error) return vLogin('No pude entrar: revisá el mail y la contraseña.');
+  const {error} = await sb.auth.signInWithPassword({email:TJ_EMAIL, password:$('#l-pass').value});
+  if (error) return vLogin('Contraseña incorrecta.');
   arrancar();
 }
-async function crearCuenta(){
-  const {error} = await sb.auth.signUp({email:$('#l-mail').value.trim(), password:$('#l-pass').value, options:{emailRedirectTo: location.href}});
-  if (error) return vLogin('No pude crear el acceso: '+error.message);
-  vLogin('Te mandé un mail para confirmar. Tocá el link y después entrá acá.');
+async function crearClave(){
+  const p=$('#l-pass').value, p2=$('#l-pass2').value;
+  if (p.length<6) return vLogin('Tiene que tener al menos 6 caracteres.');
+  if (p!==p2) return vLogin('Las dos contraseñas no coinciden.');
+  const r = await sb.rpc('tj_crear_clave', {p_clave:p});
+  if (r.error) return vLogin('No pude crearla: '+r.error.message);
+  const {error} = await sb.auth.signInWithPassword({email:TJ_EMAIL, password:p});
+  if (error) return vLogin('La creé, pero no pude entrar. Probá de nuevo.');
+  arrancar();
+}
+function cambiarClave(){
+  const d=document.createElement('div'); d.id='sheet';
+  d.innerHTML=`<div class="sheet-bg" onclick="if(event.target===this)cerrar()"><div class="sheet"><h3>Cambiar contraseña</h3>
+    <label>Nueva contraseña</label><input id="k-1" type="password" autocomplete="new-password"><label>Repetila</label><input id="k-2" type="password" autocomplete="new-password">
+    <button class="btn" id="k-ok">Guardar</button><button class="btn sec" onclick="cerrar()">Cancelar</button></div></div>`;
+  cerrar(); document.body.appendChild(d);
+  $('#k-ok').onclick = async ()=>{ const a=$('#k-1').value; if(a.length<6) return toast('Al menos 6 caracteres'); if(a!==$('#k-2').value) return toast('No coinciden');
+    const {error} = await sb.auth.updateUser({password:a}); if (error) return toast('No pude cambiarla'); cerrar(); toast('Contraseña cambiada'); };
 }
 async function salir(){ await sb.auth.signOut(); vLogin(); }
 async function arrancar(){
   try { await store.load(); render(); }
-  catch(e){ console.error(e); vLogin('Entraste, pero no pude leer tus datos. Si es tu primera vez, avisale a Claude que ya creaste el acceso.'); }
+  catch(e){ console.error(e); vLogin('Entraste, pero no pude leer tus datos. Avisale a Claude.'); }
 }
 (async function(){
   if (PREVIEW) { await store.load(); render(); return; }
