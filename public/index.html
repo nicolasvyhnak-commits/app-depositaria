@@ -312,6 +312,16 @@ function itemHTML(c, m){
     <div class="info"><div class="nom">${esc(c.comercio)}</div><div class="muted">${fechaCorta(c.fecha)} · ${tj.nombre.replace('BBVA ','')} ${tj.ultimos4}${quien}${cuotaTxt}${sus}${rev}</div></div>
     <div class="monto">${monto}${esCuota(c)&&!viejo(c)?`<div class="muted">total ${fmt(c.monto_cuota*c.cuotas)}</div>`:''}</div></div>`;
 }
+// Montos: acepta 9.359,32 · 9359,32 · 9359.32 · $ 9.359 (coma o punto para los centavos)
+function num(v){
+  let t = String(v??'').replace(/[$\s]/g,''); if (!t) return NaN;
+  const c = t.lastIndexOf(','), d = t.lastIndexOf('.');
+  if (c>=0 && d>=0) { t = c>d ? t.replace(/\./g,'').replace(',','.') : t.replace(/,/g,''); }
+  else if (c>=0) t = t.replace(/\./g,'').replace(',','.');
+  else if (d>=0 && /^-?\d{1,3}(\.\d{3})+$/.test(t)) t = t.replace(/\./g,'');
+  return /^-?\d+(\.\d+)?$/.test(t) ? Number(t) : NaN;
+}
+const aTexto = v => (v===null||v===undefined||v==='') ? '' : String(v).replace('.',',');
 const esc = s => String(s||'').replace(/[&<>"]/g, ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[ch]));
 
 function vCompras(){
@@ -495,14 +505,14 @@ function pintarForm(){
     ${c.revisar?'<div class="aviso">Llegó por el aviso del banco. Fijate si fue en cuotas y de quién es, y tocá Guardar.</div>':''}
     ${viejo(c)&&c.id?`<div class="aviso">Es un plan que ya venías pagando: ${fmt(c.monto_cuota)} por cuota, ${c.plan_previo?'quedan '+restantes(c):'desde la cuota '+desde(c)+' de '+c.cuotas}. Acá podés cambiar de quién es.</div>`:''}
     <div style="${viejo(c)&&c.id?'display:none':''}">
-    <label>Monto total</label><input id="f-total" type="number" inputmode="decimal" step="0.01" value="${total}" placeholder="0" oninput="form.total=this.value;pintarCuota()">
+    <label>Monto total</label><input id="f-total" type="text" inputmode="decimal" value="${aTexto(total)}" placeholder="0,00" oninput="fTotal(this.value)">
     <label>Cuotas</label><div class="seg">${cuotasOps.map(n=>`<button class="${c.cuotas===n?'on':''}" onclick="setF('cuotas',${n})">${n===1?'1 pago':n}</button>`).join('')}
       ${!cuotasOps.includes(c.cuotas)?`<button class="on">${c.cuotas}</button>`:''}</div>
     <div class="muted" id="f-cuota" style="margin-top:6px"></div></div>
     <label>Tarjeta</label><div class="seg">${D.tarjetas.map(t=>`<button class="${c.tarjeta_id===t.id?'on':''}" onclick="setF('tarjeta_id','${t.id}')">${t.nombre.replace('BBVA ','')} ${t.ultimos4}</button>`).join('')}</div>
     <label>¿De quién?</label><div class="seg">${[...Object.entries(QUIEN_BASE), ...familia().map(p=>[p.id,p.nombre])].map(([k,v])=>`<button class="${c.de_quien===k?'on':''}" onclick="setF('de_quien','${k}')">${esc(v)}</button>`).join('')}</div>
-    <label>Comercio o detalle</label><input id="f-com" value="${esc(c.comercio)}" placeholder="Ej: Coto" oninput="form.c.comercio=this.value">
-    <label>Fecha</label><input id="f-fecha" type="date" value="${c.fecha}" onchange="form.c.fecha=this.value;form.c.primer_mes=null;pintarCuota()">
+    <label>Comercio o detalle</label><input id="f-com" value="${esc(c.comercio)}" placeholder="Ej: Coto" oninput="fCampo('comercio',this.value)">
+    <label>Fecha</label><input id="f-fecha" type="date" value="${c.fecha}" onchange="fCampo('fecha',this.value);form_().c.primer_mes=null;pintarCuota()">
     <label>Moneda</label><div class="seg">${['ARS','USD'].map(m=>`<button class="${c.moneda===m?'on':''}" onclick="setF('moneda','${m}')">${m==='ARS'?'Pesos':'Dólares'}</button>`).join('')}</div>
     ${vaAlEfectivo({...c, cuotas:c.cuotas}) && !viejo(c) ? `<label>¿La separás en efectivo?</label><div class="seg"><button class="${!c.sin_efectivo?'on':''}" onclick="setF('sin_efectivo',false)">Sí</button><button class="${c.sin_efectivo?'on':''}" onclick="setF('sin_efectivo',true)">No, es suscripción</button></div>` : ''}
     <div class="muted" style="margin-top:10px">Entra en el resumen de <b>${mesNom(mes)}</b>.</div>
@@ -521,14 +531,18 @@ function excesoTope(c, total){
     if (ya + cuota > tope) r.push({m, exceso: ya+cuota-tope}); }
   return r;
 }
-function pintarCuota(){ const t=parseFloat(form.total)||0; const el=$('#f-cuota'); if(!el) return;
+function pintarCuota(){ const t=num(form.total)||0; const el=$('#f-cuota'); if(!el) return;
   let txt = form.c.cuotas>1&&t ? `${form.c.cuotas} cuotas de ${fmt2(t/form.c.cuotas)}` : '';
   const ex = excesoTope(form.c, t);
   el.innerHTML = esc(txt) + (ex.length ? `<div class="rojo" style="margin-top:4px">Te pasás del tope en ${ex.map(x=>mesNom(x.m)).join(', ')} (hasta ${fmt(Math.max(...ex.map(x=>x.exceso)))} de más).</div>` : ''); }
+// (en los atributos on... la palabra form apunta al formulario HTML, por eso uso funciones)
+function form_(){ return form; }
+function fTotal(v){ form.total=v; pintarCuota(); }
+function fCampo(k,v){ form.c[k]=v; }
 function setF(k,v){ form.c[k]=v; if(k==='tarjeta_id') form.c.primer_mes=null; pintarForm(); }
 function cerrar(){ const s=$('#sheet'); if(s) s.remove(); }
 async function guardarForm(){
-  const c = form.c; const t = parseFloat(form.total);
+  const c = form.c; const t = num(form.total);
   if (!t || t<=0) return toast('Poné el monto');
   if (!form.ok_tope) { const ex = excesoTope(c, t);
     if (ex.length) return preguntar(`Con esta compra te pasás del tope de cuotas en ${ex.map(x=>mesNom(x.m)).join(', ')}. ¿La cargo igual?`, ()=>{ form.ok_tope=true; pintarForm(); guardarForm(); }, 'Sí, cargala'); }
@@ -555,9 +569,11 @@ async function borrarFormOk(id){ form={c:{id}}; try{ await store.borrarCompra(fo
 function pedir(titulo, valor, cb, tipo='number'){
   const d=document.createElement('div'); d.id='sheet';
   d.innerHTML=`<div class="sheet-bg" onclick="if(event.target===this)cerrar()"><div class="sheet"><h3>${titulo}</h3>
-    <input id="p-v" type="${tipo}" ${tipo==='number'?'inputmode="decimal"':''} value="${esc(valor??'')}"><button class="btn" id="p-ok">Guardar</button><button class="btn sec" onclick="cerrar()">Cancelar</button></div></div>`;
+    <input id="p-v" type="${tipo==='number'?'text':tipo}" ${tipo==='number'?'inputmode="decimal" placeholder="0,00"':''} value="${esc(tipo==='number'?aTexto(valor):(valor??''))}"><button class="btn" id="p-ok">Guardar</button><button class="btn sec" onclick="cerrar()">Cancelar</button></div></div>`;
   cerrar(); document.body.appendChild(d); $('#p-v').focus();
-  $('#p-ok').onclick = async ()=>{ try{ await cb($('#p-v').value); cerrar(); render(); }catch(e){err(e)} };
+  $('#p-ok').onclick = async ()=>{ let v=$('#p-v').value.trim();
+    if (tipo==='number' && v!=='') { const n=num(v); if (isNaN(n)) return toast('Revisá el número: por ejemplo 9.359,32'); v=String(n); }
+    try{ await cb(v); cerrar(); render(); }catch(e){err(e)} };
 }
 function editarTope(){ pedir('¿Cuánto querés tener como máximo en cuotas por mes?', D.config.tope_mensual, v=>store.config('tope_mensual', v?Number(v):null)); }
 function editarSuelto(){ const mA=mesAbierto(); pedir('Efectivo suelto para '+mesNom(mA), D.config.efectivo_mes===mA?D.config.efectivo_suelto:0, async v=>{ await store.config('efectivo_mes', mA); await store.config('efectivo_suelto', Number(v)||0); }); }
@@ -573,10 +589,10 @@ function editarCierre(tid){
 function abrirDevolucion(pid){
   const d=document.createElement('div'); d.id='sheet';
   d.innerHTML=`<div class="sheet-bg" onclick="if(event.target===this)cerrar()"><div class="sheet"><h3>${esc(nombreDe(pid))} te pasó plata</h3>
-    <label>Monto</label><input id="d-m" type="number" inputmode="decimal"><label>Fecha</label><input id="d-f" type="date" value="${hoy()}">
+    <label>Monto</label><input id="d-m" type="text" inputmode="decimal" placeholder="0,00"><label>Fecha</label><input id="d-f" type="date" value="${hoy()}">
     <label>Nota (opcional)</label><input id="d-n"><button class="btn" id="d-ok">Guardar</button><button class="btn sec" onclick="cerrar()">Cancelar</button></div></div>`;
   cerrar(); document.body.appendChild(d);
-  $('#d-ok').onclick = async ()=>{ const m=parseFloat($('#d-m').value); if(!m) return toast('Poné el monto'); try{ await store.devolucion({monto:m, fecha:$('#d-f').value, nota:$('#d-n').value, de_quien:pid}); cerrar(); render(); toast('Anotado'); }catch(e){err(e)} };
+  $('#d-ok').onclick = async ()=>{ const m=num($('#d-m').value); if(!m) return toast('Poné el monto, por ejemplo 9.359,32'); try{ await store.devolucion({monto:m, fecha:$('#d-f').value, nota:$('#d-n').value, de_quien:pid}); cerrar(); render(); toast('Anotado'); }catch(e){err(e)} };
 }
 function borrarDev(id){ preguntar('¿Borro esta devolución?', ()=>borrarDevOk(id), 'Borrar'); }
 async function borrarDevOk(id){ try{ await store.borrarDevolucion(id); render(); }catch(e){err(e)} }
