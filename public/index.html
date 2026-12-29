@@ -1,0 +1,469 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f2a5c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Mis tarjetas</title>
+<meta name="claude:search" content="App para el celular que muestra el resumen de las tarjetas de crédito del mes, las cuotas comprometidas en los próximos 12 meses y cuánto queda para gastar según un tope. Permite marcar con un tilde lo que ya se apartó en efectivo y llevar lo que un familiar debe devolver. Estilo de app bancaria simple, azul y blanco.">
+<style>
+html{color-scheme:light}
+:root{--azul:#0f2a5c;--azul2:#1d4ed8;--fondo:#f3f5f9;--card:#fff;--txt:#152033;--sec:#5b6577;--borde:#e3e7ef;--verde:#0f8a4b;--rojo:#c0392b;--amarillo:#b7791f;--her:#7c3aed}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:var(--fondo);color:var(--txt);font-size:15px}
+header{background:var(--azul);color:#fff;padding:14px 16px 12px;position:sticky;top:0;z-index:5}
+header h1{margin:0;font-size:18px;font-weight:600}
+header .sub{font-size:12px;opacity:.8;margin-top:2px}
+main{padding:12px 12px 96px;max-width:560px;margin:0 auto}
+.card{background:var(--card);border-radius:14px;padding:14px;margin-bottom:12px;box-shadow:0 1px 2px rgba(0,0,0,.05)}
+.card h2{font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:var(--sec);margin:0 0 8px;font-weight:600}
+.big{font-size:28px;font-weight:700}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0}
+.row+.row{border-top:1px solid var(--borde)}
+.muted{color:var(--sec);font-size:13px}
+.verde{color:var(--verde)}.rojo{color:var(--rojo)}.amar{color:var(--amarillo)}
+.bar{height:10px;border-radius:6px;background:#e6eaf2;overflow:hidden;margin:8px 0 4px}
+.bar>div{height:100%;background:var(--verde)}
+.bar.mal>div{background:var(--rojo)}
+.btn{display:block;width:100%;border:0;border-radius:12px;padding:13px;font-size:15px;font-weight:600;background:var(--azul2);color:#fff;margin-top:10px;cursor:pointer}
+.btn.sec{background:#e8edf7;color:var(--azul)}
+.btn.peligro{background:#fbe9e7;color:var(--rojo)}
+.chip{display:inline-block;font-size:11px;padding:2px 7px;border-radius:10px;background:#eef1f7;color:var(--sec);margin-left:4px;white-space:nowrap}
+.chip.her{background:#efe7fd;color:var(--her)}.chip.meli{background:#e6f4ec;color:var(--verde)}.chip.rev{background:#fff4dc;color:var(--amarillo)}
+.item{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--borde)}
+.item:first-child{border-top:0}
+.item .info{flex:1;min-width:0}
+.item .nom{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.item .monto{text-align:right;font-weight:600;white-space:nowrap}
+.tilde{width:30px;height:30px;border-radius:50%;border:2px solid #c5cdda;display:flex;align-items:center;justify-content:center;flex:none;cursor:pointer;background:#fff;font-size:16px;color:#fff}
+.tilde.on{background:var(--verde);border-color:var(--verde)}
+nav{position:fixed;bottom:0;left:0;right:0;background:#fff;border-top:1px solid var(--borde);display:flex;padding-bottom:env(safe-area-inset-bottom);z-index:6}
+nav button{flex:1;border:0;background:none;padding:9px 0 8px;font-size:11px;color:var(--sec);cursor:pointer}
+nav button b{display:block;font-size:19px;margin-bottom:2px}
+nav button.on{color:var(--azul2);font-weight:600}
+.fab{position:fixed;right:16px;bottom:78px;background:var(--azul2);color:#fff;border:0;border-radius:28px;padding:14px 20px;font-size:15px;font-weight:600;box-shadow:0 4px 12px rgba(29,78,216,.35);z-index:6;cursor:pointer}
+.sheet-bg{position:fixed;inset:0;background:rgba(10,20,40,.45);z-index:10;display:flex;align-items:flex-end;justify-content:center}
+.sheet{background:#fff;width:100%;max-width:560px;border-radius:18px 18px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom));max-height:92vh;overflow:auto}
+.sheet h3{margin:0 0 12px;font-size:18px}
+label{display:block;font-size:13px;color:var(--sec);margin:10px 0 4px}
+input,select{width:100%;padding:12px;border:1px solid var(--borde);border-radius:10px;font-size:16px;background:#fff;color:var(--txt)}
+.seg{display:flex;gap:6px;flex-wrap:wrap}
+.seg button{flex:1;min-width:60px;padding:10px 6px;border:1px solid var(--borde);background:#fff;border-radius:10px;font-size:14px;cursor:pointer;color:var(--txt)}
+.seg button.on{background:var(--azul2);border-color:var(--azul2);color:#fff;font-weight:600}
+.mes{display:flex;align-items:center;gap:8px;padding:7px 0;cursor:pointer}
+.mes .lbl{width:64px;font-size:13px;color:var(--sec)}
+.mes .barra{flex:1;height:22px;background:#eef1f7;border-radius:6px;position:relative;overflow:hidden;display:flex}
+.mes .barra .a{background:var(--azul2)}.mes .barra .h{background:#b794f4}
+.mes .val{width:96px;text-align:right;font-size:13px;font-weight:600}
+.aviso{background:#fff4dc;color:#7a5200;border-radius:12px;padding:10px 12px;font-size:13px;margin-bottom:12px}
+.login{max-width:380px;margin:40px auto;padding:0 16px}
+.toast{position:fixed;left:50%;bottom:140px;transform:translateX(-50%);background:#152033;color:#fff;padding:10px 16px;border-radius:20px;font-size:14px;z-index:20}
+.sec-tit{font-size:13px;color:var(--sec);margin:16px 4px 6px;font-weight:600}
+</style>
+<script>window.TJ_URL="https://irvvdmsvksjfojtwegff.supabase.co";window.TJ_KEY="sb_publishable_n2UGf82BOx_fAf4ZEp7E6A_Kmr5xBya";</script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.js"></script>
+</head>
+<body>
+<div id="app"></div>
+<script>
+// ===== Configuración (se completa al publicar) =====
+const SUPABASE_URL = window.TJ_URL || '';
+const SUPABASE_KEY = window.TJ_KEY || '';   // clave pública (publishable), no secreta
+const PREVIEW = !!window.TJ_SEED;
+
+// ===== Utilidades =====
+const $ = s => document.querySelector(s);
+const fmt = n => (n<0?'-':'') + '$' + Math.abs(n).toLocaleString('es-AR',{minimumFractionDigits:0,maximumFractionDigits:0});
+const fmt2 = n => '$' + n.toLocaleString('es-AR',{minimumFractionDigits:2,maximumFractionDigits:2});
+const usd = n => 'USD ' + n.toLocaleString('es-AR',{minimumFractionDigits:2,maximumFractionDigits:2});
+const MESES = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
+const mesNom = m => { const [y,mm]=m.split('-').map(Number); return MESES[mm-1]; };
+const mesCorto = m => { const [y,mm]=m.split('-').map(Number); return MESES[mm-1].slice(0,3)+(mm===1?' '+String(y).slice(2):''); };
+const addMes = (m,k) => { let [y,mm]=m.split('-').map(Number); mm+=k; while(mm>12){mm-=12;y++} while(mm<1){mm+=12;y--} return y+'-'+String(mm).padStart(2,'0'); };
+const difMes = (a,b) => { const [y1,m1]=a.split('-').map(Number),[y2,m2]=b.split('-').map(Number); return (y2-y1)*12+(m2-m1); };
+const hoy = () => { const d=new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); };
+const fechaCorta = f => { const [y,m,d]=f.split('-'); return d+'/'+m; };
+const addMonthsDate = (f,k) => { const [y,m,d]=f.split('-').map(Number); const mm=addMes(y+'-'+String(m).padStart(2,'0'),k); const [y2,m2]=mm.split('-').map(Number); const last=new Date(y2,m2,0).getDate(); return mm+'-'+String(Math.min(d,last)).padStart(2,'0'); };
+const QUIEN = {nico:'Vos', meli:'Meli', hermana:'Tu hermana'};
+function preguntar(texto, si, okTxt){
+  const d=document.createElement('div'); d.id='sheet';
+  d.innerHTML=`<div class="sheet-bg" onclick="if(event.target===this)cerrar()"><div class="sheet"><h3>${texto}</h3><button class="btn" id="q-si">${okTxt||'Sí'}</button><button class="btn sec" onclick="cerrar()">Cancelar</button></div></div>`;
+  cerrar(); document.body.appendChild(d); document.getElementById('q-si').onclick=()=>{ cerrar(); si(); };
+}
+const toast = t => { const e=document.createElement('div'); e.className='toast'; e.textContent=t; document.body.appendChild(e); setTimeout(()=>e.remove(),2200); };
+
+// ===== Datos =====
+let D = null;            // {tarjetas,cierres,compras,apartados,devoluciones,config}
+let sb = null;
+const store = {
+  async load(){
+    if (PREVIEW) { D = JSON.parse(JSON.stringify(window.TJ_SEED)); return; }
+    const q = async t => { const {data,error} = await sb.from(t).select('*'); if (error) throw error; return data; };
+    const [tarjetas,cierres,compras,apartados,devoluciones,config] = await Promise.all(
+      ['tj_tarjetas','tj_cierres','tj_compras','tj_apartados','tj_devoluciones','tj_config'].map(q));
+    const cfg = {}; config.forEach(r => cfg[r.clave] = r.valor);
+    compras.forEach(c => { c.monto_cuota = Number(c.monto_cuota); });
+    devoluciones.forEach(c => { c.monto = Number(c.monto); });
+    D = {tarjetas, cierres, compras, apartados, devoluciones, config: cfg};
+  },
+  async guardarCompra(c){
+    if (PREVIEW) { const i=D.compras.findIndex(x=>x.id===c.id); if(i>=0) D.compras[i]=c; else { c.id=c.id||crypto.randomUUID(); D.compras.push(c); } return; }
+    const fila = {...c}; delete fila.creado;
+    const {data,error} = c.id ? await sb.from('tj_compras').update(fila).eq('id',c.id).select() : await sb.from('tj_compras').insert(fila).select();
+    if (error) throw error;
+    const i=D.compras.findIndex(x=>x.id===data[0].id); data[0].monto_cuota=Number(data[0].monto_cuota);
+    if(i>=0) D.compras[i]=data[0]; else D.compras.push(data[0]);
+  },
+  async marcar(ids, valor){
+    D.compras.forEach(c => { if (ids.includes(c.id)) c.apartado = valor; });
+    if (PREVIEW || !ids.length) return;
+    const {error} = await sb.from('tj_compras').update({apartado:valor}).in('id',ids); if (error) throw error;
+  },
+  async borrarCompra(id){
+    D.compras = D.compras.filter(c=>c.id!==id);
+    if (PREVIEW) return;
+    const {error} = await sb.from('tj_compras').delete().eq('id',id); if (error) throw error;
+  },
+  async apartarCuotas(mes, valor){
+    D.apartados = D.apartados.filter(a=>!(a.mes===mes && a.clave==='cuotas'));
+    if (valor) D.apartados.push({mes, clave:'cuotas'});
+    if (PREVIEW) return;
+    const r = valor ? await sb.from('tj_apartados').upsert({mes, clave:'cuotas'}) : await sb.from('tj_apartados').delete().eq('mes',mes).eq('clave','cuotas');
+    if (r.error) throw r.error;
+  },
+  async config(clave, valor){
+    D.config[clave] = valor;
+    if (PREVIEW) return;
+    const {error} = await sb.from('tj_config').upsert({clave, valor}); if (error) throw error;
+  },
+  async devolucion(d){
+    d.id = crypto.randomUUID(); D.devoluciones.push(d);
+    if (PREVIEW) return;
+    const {error} = await sb.from('tj_devoluciones').insert(d); if (error) throw error;
+  },
+  async borrarDevolucion(id){
+    D.devoluciones = D.devoluciones.filter(x=>x.id!==id);
+    if (PREVIEW) return;
+    const {error} = await sb.from('tj_devoluciones').delete().eq('id',id); if (error) throw error;
+  },
+  async cierre(c){
+    D.cierres = D.cierres.filter(x=>!(x.tarjeta_id===c.tarjeta_id && x.cierre===c.cierre)); D.cierres.push(c);
+    if (PREVIEW) return;
+    const {error} = await sb.from('tj_cierres').upsert(c); if (error) throw error;
+  }
+};
+
+// ===== Cálculos =====
+// Mes del resumen (mes en que vence) donde cae una compra hecha en "fecha" con esa tarjeta.
+function mesResumen(tid, fecha){
+  const cs = D.cierres.filter(c=>c.tarjeta_id===tid).sort((a,b)=>a.cierre.localeCompare(b.cierre));
+  if (!cs.length) return addMes(fecha.slice(0,7),1);
+  const c = cs.find(c=>c.cierre>=fecha);
+  if (c) return c.vence.slice(0,7);
+  const ult = cs[cs.length-1];
+  let k=1; while (addMonthsDate(ult.cierre,k) < fecha) k++;
+  return addMes(ult.vence.slice(0,7), k);
+}
+function proxCierre(tid){
+  const f=hoy(); const cs = D.cierres.filter(c=>c.tarjeta_id===tid).sort((a,b)=>a.cierre.localeCompare(b.cierre));
+  const c = cs.find(c=>c.cierre>=f); if (c) return c;
+  if (!cs.length) return null; const ult=cs[cs.length-1]; let k=1; while(addMonthsDate(ult.cierre,k)<f) k++;
+  return {tarjeta_id:tid, cierre:addMonthsDate(ult.cierre,k), vence:addMonthsDate(ult.vence,k), estimado:true};
+}
+const mesAbierto = () => D.tarjetas.map(t=>mesResumen(t.id, hoy())).sort()[0];
+const desde = c => c.cuota_desde || 1;
+const restantes = c => c.cuotas - desde(c) + 1;           // cuotas que se pagan desde primer_mes
+const esCuota = c => c.cuotas > 1 || !!c.plan_previo;
+const viejo = c => !!c.plan_previo || desde(c) > 1;        // plan que ya venía de antes
+const cuotaEn = (c,m) => { const k=difMes(c.primer_mes,m); return (k>=0 && k<restantes(c)) ? c.monto_cuota : 0; };
+const nroCuota = (c,m) => desde(c)+difMes(c.primer_mes,m);
+const totalPend = c => c.monto_cuota*restantes(c);
+function delMes(m, filtro){
+  return D.compras.filter(c => cuotaEn(c,m)>0 && (!filtro || filtro(c)));
+}
+function totales(m){
+  const r = {ars:0, usd:0, nos:0, her:0, cuotas:0, unpago:0, cuotasNos:0, porTarjeta:{}};
+  delMes(m).forEach(c => {
+    const v = cuotaEn(c,m);
+    if (c.moneda==='USD') { r.usd += v; return; }
+    r.ars += v; r.porTarjeta[c.tarjeta_id] = (r.porTarjeta[c.tarjeta_id]||0)+v;
+    if (c.de_quien==='hermana') r.her += v; else r.nos += v;
+    if (esCuota(c)) { r.cuotas += v; if (c.de_quien!=='hermana') r.cuotasNos += v; } else r.unpago += v;
+  });
+  return r;
+}
+function efectivo(m){
+  const t = totales(m);
+  const unpago = delMes(m, c=>!esCuota(c) && c.moneda!=='USD');
+  const tild = unpago.filter(c=>c.apartado).reduce((s,c)=>s+c.monto_cuota,0);
+  const cuotasOk = D.apartados.some(a=>a.mes===m && a.clave==='cuotas');
+  const suelto = (D.config.efectivo_mes===m ? Number(D.config.efectivo_suelto||0) : 0);
+  const apartado = tild + (cuotasOk ? t.cuotas : 0) + suelto;
+  return {total:t.ars, apartado, falta: Math.max(0, t.ars - apartado), unpago, cuotasOk, cuotas:t.cuotas, suelto};
+}
+function deudaHermana(){
+  const mA = mesAbierto();
+  const total = D.compras.filter(c=>c.de_quien==='hermana' && c.moneda!=='USD').reduce((s,c)=>s+totalPend(c),0);
+  let hastaAhora = 0;
+  D.compras.filter(c=>c.de_quien==='hermana' && c.moneda!=='USD').forEach(c=>{ for(let k=0;k<restantes(c);k++){ if (addMes(c.primer_mes,k)<=mA) hastaAhora+=c.monto_cuota; } });
+  const dev = D.devoluciones.reduce((s,d)=>s+d.monto,0);
+  return {total, hastaAhora, dev, debe: total-dev, debeYa: hastaAhora-dev};
+}
+
+// ===== Vistas =====
+let vista = 'inicio', mesSel = null;
+function render(){
+  if (!D) return;
+  const mA = mesAbierto();
+  const vistas = {inicio:vInicio, compras:vCompras, cuotas:vCuotas, hermana:vHermana, ajustes:vAjustes};
+  $('#app').innerHTML = `
+    <header><h1>Mis tarjetas</h1><div class="sub">Resumen abierto: ${mesNom(mA)} · cierra el ${fechaCorta((proxCierre(D.tarjetas[0].id)||{cierre:hoy()}).cierre)}</div></header>
+    <main>${PREVIEW?'<div class="aviso">Vista previa con tus datos al 28/12. Podés tocar todo, pero los cambios no se guardan.</div>':''}${vistas[vista]()}</main>
+    <button class="fab" onclick="abrirCompra()">+ Cargar compra</button>
+    <nav>${[['inicio','🏠','Inicio'],['compras','🧾','Compras'],['cuotas','📅','Cuotas'],['hermana','👭','Hermana'],['ajustes','⚙️','Ajustes']]
+      .map(([k,i,t])=>`<button class="${vista===k?'on':''}" onclick="ir('${k}')"><b>${i}</b>${t}</button>`).join('')}</nav>`;
+}
+function ir(v){ vista=v; mesSel=null; render(); window.scrollTo(0,0); }
+
+function vInicio(){
+  const mA = mesAbierto(), t = totales(mA), e = efectivo(mA);
+  const tope = D.config.tope_mensual ? Number(D.config.tope_mensual) : null;
+  const rev = D.compras.filter(c=>c.revisar).length;
+  const pend = e.unpago.filter(c=>!c.apartado);
+  let gastar;
+  if (tope) {
+    const queda = tope - t.nos, pct = Math.min(100, t.nos/tope*100);
+    gastar = `<div class="big ${queda<0?'rojo':'verde'}">${fmt(queda)}</div>
+      <div class="muted">${queda<0?'Te pasaste del tope':'te quedan'} de tu tope de ${fmt(tope)} para ${mesNom(mA)}</div>
+      <div class="bar ${queda<0?'mal':''}"><div style="width:${pct}%"></div></div>
+      <div class="muted">Ya gastaste ${fmt(t.nos)} (vos y Meli): ${fmt(t.cuotasNos)} en cuotas y ${fmt(t.nos-t.cuotasNos)} en 1 pago. Lo de tu hermana no cuenta.</div>`;
+  } else {
+    gastar = `<div class="muted">Poné cuánto querés gastar por mes con las tarjetas y te digo cuánto te queda.</div>
+      <button class="btn sec" onclick="editarTope()">Poner mi tope mensual</button>`;
+  }
+  return `
+  ${rev?`<div class="aviso" onclick="ir('compras')">Tenés ${rev} ${rev===1?'compra':'compras'} para revisar (cuotas o de quién es). Tocá acá.</div>`:''}
+  <div class="card"><h2>Resumen de ${mesNom(mA)}</h2>
+    <div class="big">${fmt(t.ars)}</div>${t.usd?`<div class="muted">+ ${usd(t.usd)}</div>`:''}
+    ${D.tarjetas.map(tj=>{ const pc=proxCierre(tj.id); return `<div class="row"><span>${tj.nombre} ${tj.ultimos4}<br><span class="muted">vence ${pc?fechaCorta(pc.vence):'-'}</span></span><b>${fmt(t.porTarjeta[tj.id]||0)}</b></div>`;}).join('')}
+    <div class="row"><span class="muted">En cuotas</span><span>${fmt(t.cuotas)}</span></div>
+    <div class="row"><span class="muted">En 1 pago</span><span>${fmt(t.unpago)}</span></div>
+    ${t.her?`<div class="row"><span class="muted">De eso, de tu hermana</span><span style="color:var(--her)">${fmt(t.her)}</span></div>`:''}
+  </div>
+  <div class="card"><h2>¿Puedo gastar?</h2>${gastar}</div>
+  <div class="card"><h2>Efectivo para pagar ${mesNom(mA)}</h2>
+    <div class="row"><span>Tenés que juntar</span><b>${fmt(e.total)}</b></div>
+    <div class="row"><span>Ya apartaste</span><b class="verde">${fmt(e.apartado)}</b></div>
+    <div class="row"><span>Te falta apartar</span><b class="${e.falta?'rojo':'verde'}">${fmt(e.falta)}</b></div>
+    ${e.falta>0?`<button class="btn" onclick="apartarTodo('${mA}')">Ya aparté todo lo que falta (${fmt(e.falta)})</button>`:'<div class="muted" style="margin-top:8px">Tenés todo apartado para este resumen.</div>'}
+    <div class="sec-tit" style="margin-left:0">Marcá lo que vas apartando</div>
+    <div class="item"><div class="tilde ${e.cuotasOk?'on':''}" onclick="tildeCuotas('${mA}')">✓</div>
+      <div class="info"><div class="nom">Cuotas de ${mesNom(mA)}</div><div class="muted">todas las tarjetas</div></div><div class="monto">${fmt(e.cuotas)}</div></div>
+    ${pend.slice(0,8).map(c=>itemHTML(c)).join('')}
+    ${pend.length>8?`<div class="muted" style="padding-top:8px">y ${pend.length-8} más en Compras</div>`:''}
+    ${e.suelto?`<div class="muted" style="padding-top:8px">Incluye ${fmt(e.suelto)} de efectivo suelto (lo podés cambiar en Ajustes).</div>`:''}
+  </div>`;
+}
+
+function itemHTML(c, m){
+  const tj = D.tarjetas.find(t=>t.id===c.tarjeta_id) || {nombre:'?',ultimos4:''};
+  m = m || mesAbierto();
+  const cuotaTxt = !esCuota(c) ? '' : c.plan_previo ? `<span class="chip">${(()=>{const q=restantes(c)-Math.max(0,difMes(c.primer_mes,m));return q===1?'última cuota':'quedan '+q+' cuotas';})()}</span>` : `<span class="chip">cuota ${nroCuota(c,m)} de ${c.cuotas}</span>`;
+  const quien = c.de_quien!=='nico' ? `<span class="chip ${c.de_quien==='hermana'?'her':'meli'}">${QUIEN[c.de_quien]}</span>` : '';
+  const rev = c.revisar ? '<span class="chip rev">revisar</span>' : '';
+  const monto = c.moneda==='USD' ? usd(cuotaEn(c,m)||c.monto_cuota) : fmt(cuotaEn(c,m)||c.monto_cuota);
+  const tilde = (!esCuota(c) && c.moneda!=='USD') ? `<div class="tilde ${c.apartado?'on':''}" onclick="event.stopPropagation();tilde('${c.id}')">✓</div>` : '<div style="width:30px"></div>';
+  return `<div class="item" onclick="abrirCompra('${c.id}')">${tilde}
+    <div class="info"><div class="nom">${esc(c.comercio)}</div><div class="muted">${fechaCorta(c.fecha)} · ${tj.nombre.replace('BBVA ','')} ${tj.ultimos4}${quien}${cuotaTxt}${rev}</div></div>
+    <div class="monto">${monto}${esCuota(c)&&!viejo(c)?`<div class="muted">total ${fmt(c.monto_cuota*c.cuotas)}</div>`:''}</div></div>`;
+}
+const esc = s => String(s||'').replace(/[&<>"]/g, ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[ch]));
+
+function vCompras(){
+  const mA = mesAbierto();
+  const rev = D.compras.filter(c=>c.revisar);
+  const meses = [mA, addMes(mA,1)];
+  const futuras = D.compras.filter(c => c.primer_mes > addMes(mA,1));
+  let h = '';
+  if (rev.length) h += `<div class="sec-tit">Para revisar: ¿en cuotas? ¿de quién es?</div><div class="card">${rev.map(c=>itemHTML(c, c.primer_mes)).join('')}</div>`;
+  meses.forEach(m => {
+    const l = delMes(m, c=>!c.revisar && (!esCuota(c) || (c.primer_mes===m && !viejo(c)))).sort((a,b)=>b.fecha.localeCompare(a.fecha));
+    h += `<div class="sec-tit">Compras del resumen de ${mesNom(m)}</div><div class="card">${l.length?l.map(c=>itemHTML(c,m)).join(''):'<div class="muted">Todavía nada.</div>'}</div>`;
+  });
+  const todas = D.compras.filter(c=>esCuota(c) && cuotaEn(c,mA)>0 && (viejo(c) || c.primer_mes<mA)).sort((a,b)=>b.monto_cuota-a.monto_cuota);
+  if (todas.length) h += `<div class="sec-tit">Cuotas que ya venías pagando</div><div class="card">${todas.map(c=>itemHTML(c,mA)).join('')}</div>`;
+  if (futuras.length) h += `<div class="sec-tit">Más adelante</div><div class="card">${futuras.map(c=>itemHTML(c,c.primer_mes)).join('')}</div>`;
+  return h;
+}
+
+function vCuotas(){
+  const mA = mesAbierto(); const tope = D.config.tope_mensual ? Number(D.config.tope_mensual) : null;
+  const meses = Array.from({length:12},(_,k)=>addMes(mA,k));
+  const datos = meses.map(m => { const t=totales(m); return {m, nos: t.nos, her: t.her, cuo: t.cuotasNos, usd:t.usd}; });
+  const max = Math.max(1, ...datos.map(d=>d.nos+d.her), tope||0);
+  let h = `<div class="card"><h2>Lo que ya tenés comprometido por mes</h2>
+    <div class="muted" style="margin-bottom:6px">Azul: vos y Meli. Violeta: tu hermana. ${mesNom(mA)} incluye las compras en 1 pago; los meses que siguen, solo cuotas.</div>
+    ${datos.map(d=>`<div class="mes" onclick="verMes('${d.m}')"><div class="lbl">${mesCorto(d.m)}</div>
+      <div class="barra"><div class="a" style="width:${d.nos/max*100}%"></div><div class="h" style="width:${d.her/max*100}%"></div></div>
+      <div class="val">${fmt(d.nos+d.her)}</div></div>`).join('')}
+    ${tope?`<div class="muted" style="margin-top:6px">Tu tope es ${fmt(tope)} por mes.</div>`:''}</div>`;
+  const sig = datos[1];
+  if (tope && sig) h += `<div class="card"><h2>${mesNom(sig.m)}</h2><div>Ya tenés ${fmt(sig.nos)} en cuotas. Te quedarían <b class="${tope-sig.nos<0?'rojo':'verde'}">${fmt(tope-sig.nos)}</b> para gastar.</div></div>`;
+  if (mesSel) {
+    const l = delMes(mesSel).sort((a,b)=>cuotaEn(b,mesSel)-cuotaEn(a,mesSel));
+    h += `<div class="sec-tit">Detalle de ${mesNom(mesSel)}</div><div class="card">${l.map(c=>itemHTML(c,mesSel)).join('')}</div>`;
+  }
+  return h;
+}
+function verMes(m){ mesSel = m; render(); setTimeout(()=>window.scrollTo(0,document.body.scrollHeight),50); }
+
+function vHermana(){
+  const d = deudaHermana(); const mA = mesAbierto();
+  const comp = D.compras.filter(c=>c.de_quien==='hermana').sort((a,b)=>b.fecha.localeCompare(a.fecha));
+  return `<div class="card"><h2>Tu hermana te debe</h2>
+    <div class="big" style="color:var(--her)">${fmt(d.debeYa)}</div>
+    <div class="muted">de lo que ya entró en tus resúmenes hasta ${mesNom(mA)}</div>
+    <div class="row"><span class="muted">Contando las cuotas que vienen</span><span>${fmt(d.debe)}</span></div>
+    <div class="row"><span class="muted">Ya te devolvió</span><span>${fmt(d.dev)}</span></div>
+    <button class="btn" onclick="abrirDevolucion()">Me pasó plata</button></div>
+  <div class="sec-tit">Sus compras</div><div class="card">${comp.length?comp.map(c=>itemHTML(c, cuotaEn(c,mA)?mA:c.primer_mes)).join(''):'<div class="muted">Todavía no hay compras de ella. Cuando cargues una, elegí "Tu hermana".</div>'}</div>
+  ${D.devoluciones.length?`<div class="sec-tit">Lo que te devolvió</div><div class="card">${D.devoluciones.sort((a,b)=>b.fecha.localeCompare(a.fecha)).map(x=>`<div class="row"><span>${fechaCorta(x.fecha)} ${esc(x.nota||'')}</span><span>${fmt(x.monto)} <span class="chip" onclick="borrarDev('${x.id}')">borrar</span></span></div>`).join('')}</div>`:''}`;
+}
+
+function vAjustes(){
+  const mA = mesAbierto();
+  return `<div class="card"><h2>Tope mensual</h2><div class="row"><span>${D.config.tope_mensual?fmt(Number(D.config.tope_mensual)):'Sin tope'}</span><button class="chip" onclick="editarTope()">cambiar</button></div></div>
+  <div class="card"><h2>Efectivo suelto para ${mesNom(mA)}</h2>
+    <div class="muted">Plata que ya guardaste y no marcaste en ninguna compra.</div>
+    <div class="row"><span>${fmt(D.config.efectivo_mes===mA?Number(D.config.efectivo_suelto||0):0)}</span><button class="chip" onclick="editarSuelto()">cambiar</button></div></div>
+  <div class="card"><h2>Cierres y vencimientos</h2>
+    ${D.tarjetas.map(t=>{const p=proxCierre(t.id); return `<div class="row"><span>${t.nombre} ${t.ultimos4}<br><span class="muted">cierra ${p?fechaCorta(p.cierre):'-'} · vence ${p?fechaCorta(p.vence):'-'}${p&&p.estimado?' (estimado)':''}</span></span><button class="chip" onclick="editarCierre('${t.id}')">cambiar</button></div>`;}).join('')}
+    <div class="muted" style="margin-top:6px">Cuando sale un resumen nuevo, poné la fecha del próximo cierre así las compras caen en el mes correcto.</div></div>
+  ${PREVIEW?'':'<button class="btn sec" onclick="salir()">Cerrar sesión</button>'}`;
+}
+
+// ===== Acciones =====
+async function tilde(id){ const c=D.compras.find(x=>x.id===id); try{ await store.marcar([id], !c.apartado); }catch(e){err(e)} render(); }
+async function tildeCuotas(m){ const on=D.apartados.some(a=>a.mes===m&&a.clave==='cuotas'); try{ await store.apartarCuotas(m,!on); }catch(e){err(e)} render(); }
+function apartarTodo(m){ const e=efectivo(m); preguntar(`¿Ya apartaste los ${fmt(e.falta)} que faltaban?`, ()=>apartarTodoOk(m), 'Sí, marcá todo'); }
+async function apartarTodoOk(m){
+  const e = efectivo(m);
+  try {
+    await store.marcar(e.unpago.filter(c=>!c.apartado).map(c=>c.id), true);
+    if (!e.cuotasOk) await store.apartarCuotas(m, true);
+    if (e.suelto) await store.config('efectivo_suelto', 0);
+    toast('Listo, todo apartado');
+  } catch(x){ err(x) }
+  render();
+}
+function err(e){ console.error(e); toast('No se pudo guardar: '+(e.message||e)); }
+
+let form = null;
+function abrirCompra(id){
+  const c = id ? {...D.compras.find(x=>x.id===id)} : {fecha:hoy(), comercio:'', tarjeta_id:D.tarjetas[0].id, de_quien:'nico', moneda:'ARS', cuotas:1, monto_cuota:null, apartado:false, revisar:false, origen:'manual', primer_mes:null};
+  form = {c, total: c.monto_cuota ? Math.round(c.monto_cuota*(viejo(c)?restantes(c):c.cuotas)*100)/100 : ''};
+  pintarForm();
+}
+function pintarForm(){
+  const {c,total} = form; const nueva = !c.id;
+  const cuotasOps = [1,3,6,9,12,18];
+  const mes = c.primer_mes && !nueva ? c.primer_mes : mesResumen(c.tarjeta_id, c.fecha);
+  const html = `<div class="sheet-bg" onclick="if(event.target===this)cerrar()"><div class="sheet">
+    <h3>${nueva?'Cargar compra':'Compra'}</h3>
+    ${c.revisar?'<div class="aviso">Llegó por el aviso del banco. Fijate si fue en cuotas y de quién es, y tocá Guardar.</div>':''}
+    ${viejo(c)&&c.id?`<div class="aviso">Es un plan que ya venías pagando: ${fmt(c.monto_cuota)} por cuota, ${c.plan_previo?'quedan '+restantes(c):'desde la cuota '+desde(c)+' de '+c.cuotas}. Acá podés cambiar de quién es.</div>`:''}
+    <div style="${viejo(c)&&c.id?'display:none':''}">
+    <label>Monto total</label><input id="f-total" type="number" inputmode="decimal" step="0.01" value="${total}" placeholder="0" oninput="form.total=this.value;pintarCuota()">
+    <label>Cuotas</label><div class="seg">${cuotasOps.map(n=>`<button class="${c.cuotas===n?'on':''}" onclick="setF('cuotas',${n})">${n===1?'1 pago':n}</button>`).join('')}
+      ${!cuotasOps.includes(c.cuotas)?`<button class="on">${c.cuotas}</button>`:''}</div>
+    <div class="muted" id="f-cuota" style="margin-top:6px"></div></div>
+    <label>Tarjeta</label><div class="seg">${D.tarjetas.map(t=>`<button class="${c.tarjeta_id===t.id?'on':''}" onclick="setF('tarjeta_id','${t.id}')">${t.nombre.replace('BBVA ','')} ${t.ultimos4}</button>`).join('')}</div>
+    <label>¿De quién?</label><div class="seg">${Object.entries(QUIEN).map(([k,v])=>`<button class="${c.de_quien===k?'on':''}" onclick="setF('de_quien','${k}')">${v}</button>`).join('')}</div>
+    <label>Comercio o detalle</label><input id="f-com" value="${esc(c.comercio)}" placeholder="Ej: Coto" oninput="form.c.comercio=this.value">
+    <label>Fecha</label><input id="f-fecha" type="date" value="${c.fecha}" onchange="form.c.fecha=this.value;form.c.primer_mes=null;pintarCuota()">
+    <label>Moneda</label><div class="seg">${['ARS','USD'].map(m=>`<button class="${c.moneda===m?'on':''}" onclick="setF('moneda','${m}')">${m==='ARS'?'Pesos':'Dólares'}</button>`).join('')}</div>
+    <div class="muted" style="margin-top:10px">Entra en el resumen de <b>${mesNom(mes)}</b>.</div>
+    <button class="btn" onclick="guardarForm()">Guardar</button>
+    ${nueva?'':'<button class="btn peligro" onclick="borrarForm()">Borrar compra</button>'}
+    <button class="btn sec" onclick="cerrar()">Cancelar</button>
+  </div></div>`;
+  cerrar(); const d=document.createElement('div'); d.id='sheet'; d.innerHTML=html; document.body.appendChild(d); pintarCuota();
+}
+function pintarCuota(){ const t=parseFloat(form.total)||0; const el=$('#f-cuota'); if(el) el.textContent = form.c.cuotas>1&&t ? `${form.c.cuotas} cuotas de ${fmt2(t/form.c.cuotas)}` : ''; }
+function setF(k,v){ form.c[k]=v; if(k==='tarjeta_id') form.c.primer_mes=null; pintarForm(); }
+function cerrar(){ const s=$('#sheet'); if(s) s.remove(); }
+async function guardarForm(){
+  const c = form.c; const t = parseFloat(form.total);
+  if (!t || t<=0) return toast('Poné el monto');
+  if (!c.comercio.trim()) c.comercio = 'Compra';
+  if (!viejo(c)) c.monto_cuota = Math.round(t/c.cuotas*100)/100;
+  if (!viejo(c) || !c.primer_mes) c.primer_mes = mesResumen(c.tarjeta_id, c.fecha);
+  c.revisar = false;
+  try { await store.guardarCompra(c); cerrar(); toast('Guardado'); render(); } catch(e){ err(e) }
+}
+function borrarForm(){ const id=form.c.id; preguntar('¿Borro esta compra?', ()=>borrarFormOk(id), 'Borrar'); }
+async function borrarFormOk(id){ form={c:{id}}; try{ await store.borrarCompra(form.c.id); cerrar(); render(); }catch(e){err(e)} }
+
+function pedir(titulo, valor, cb, tipo='number'){
+  const d=document.createElement('div'); d.id='sheet';
+  d.innerHTML=`<div class="sheet-bg" onclick="if(event.target===this)cerrar()"><div class="sheet"><h3>${titulo}</h3>
+    <input id="p-v" type="${tipo}" inputmode="decimal" value="${valor??''}"><button class="btn" id="p-ok">Guardar</button><button class="btn sec" onclick="cerrar()">Cancelar</button></div></div>`;
+  cerrar(); document.body.appendChild(d); $('#p-v').focus();
+  $('#p-ok').onclick = async ()=>{ try{ await cb($('#p-v').value); cerrar(); render(); }catch(e){err(e)} };
+}
+function editarTope(){ pedir('¿Cuánto querés gastar por mes con las tarjetas?', D.config.tope_mensual, v=>store.config('tope_mensual', v?Number(v):null)); }
+function editarSuelto(){ const mA=mesAbierto(); pedir('Efectivo suelto para '+mesNom(mA), D.config.efectivo_mes===mA?D.config.efectivo_suelto:0, async v=>{ await store.config('efectivo_mes', mA); await store.config('efectivo_suelto', Number(v)||0); }); }
+function editarCierre(tid){
+  const p = proxCierre(tid)||{cierre:hoy(),vence:hoy()};
+  const d=document.createElement('div'); d.id='sheet';
+  d.innerHTML=`<div class="sheet-bg" onclick="if(event.target===this)cerrar()"><div class="sheet"><h3>Próximo cierre</h3>
+    <label>Cierra</label><input id="c-c" type="date" value="${p.cierre}"><label>Vence</label><input id="c-v" type="date" value="${p.vence}">
+    <button class="btn" id="c-ok">Guardar</button><button class="btn sec" onclick="cerrar()">Cancelar</button></div></div>`;
+  cerrar(); document.body.appendChild(d);
+  $('#c-ok').onclick = async ()=>{ try{ await store.cierre({tarjeta_id:tid, cierre:$('#c-c').value, vence:$('#c-v').value}); cerrar(); render(); }catch(e){err(e)} };
+}
+function abrirDevolucion(){
+  const d=document.createElement('div'); d.id='sheet';
+  d.innerHTML=`<div class="sheet-bg" onclick="if(event.target===this)cerrar()"><div class="sheet"><h3>Tu hermana te pasó plata</h3>
+    <label>Monto</label><input id="d-m" type="number" inputmode="decimal"><label>Fecha</label><input id="d-f" type="date" value="${hoy()}">
+    <label>Nota (opcional)</label><input id="d-n"><button class="btn" id="d-ok">Guardar</button><button class="btn sec" onclick="cerrar()">Cancelar</button></div></div>`;
+  cerrar(); document.body.appendChild(d);
+  $('#d-ok').onclick = async ()=>{ const m=parseFloat($('#d-m').value); if(!m) return toast('Poné el monto'); try{ await store.devolucion({monto:m, fecha:$('#d-f').value, nota:$('#d-n').value}); cerrar(); render(); toast('Anotado'); }catch(e){err(e)} };
+}
+function borrarDev(id){ preguntar('¿Borro esta devolución?', ()=>borrarDevOk(id), 'Borrar'); }
+async function borrarDevOk(id){ try{ await store.borrarDevolucion(id); render(); }catch(e){err(e)} }
+
+// ===== Inicio de sesión =====
+function vLogin(msg){
+  $('#app').innerHTML = `<header><h1>Mis tarjetas</h1></header><div class="login"><div class="card">
+    <h2>Entrar</h2>${msg?`<div class="aviso">${msg}</div>`:''}
+    <label>Mail</label><input id="l-mail" type="email" autocomplete="username">
+    <label>Contraseña</label><input id="l-pass" type="password" autocomplete="current-password">
+    <button class="btn" onclick="entrar()">Entrar</button>
+    <button class="btn sec" onclick="crearCuenta()">Es la primera vez: crear mi acceso</button></div></div>`;
+}
+async function entrar(){
+  const {error} = await sb.auth.signInWithPassword({email:$('#l-mail').value.trim(), password:$('#l-pass').value});
+  if (error) return vLogin('No pude entrar: revisá el mail y la contraseña.');
+  arrancar();
+}
+async function crearCuenta(){
+  const {error} = await sb.auth.signUp({email:$('#l-mail').value.trim(), password:$('#l-pass').value, options:{emailRedirectTo: location.href}});
+  if (error) return vLogin('No pude crear el acceso: '+error.message);
+  vLogin('Te mandé un mail para confirmar. Tocá el link y después entrá acá.');
+}
+async function salir(){ await sb.auth.signOut(); vLogin(); }
+async function arrancar(){
+  try { await store.load(); render(); }
+  catch(e){ console.error(e); vLogin('Entraste, pero no pude leer tus datos. Si es tu primera vez, avisale a Claude que ya creaste el acceso.'); }
+}
+(async function(){
+  if (PREVIEW) { await store.load(); render(); return; }
+  sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+  const {data} = await sb.auth.getSession();
+  if (data.session) arrancar(); else vLogin();
+})();
+</script>
+</body>
+</html>
