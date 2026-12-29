@@ -193,14 +193,16 @@ function totales(m){
   });
   return r;
 }
+// Efectivo: solo compras en 1 pago, en pesos, de las tarjetas elegidas (la Visa 3187), que no sean de tu hermana ni estén para revisar.
+const tarjetasEfectivo = () => D.config.tarjetas_efectivo || ['visa3187'];
 function efectivo(m){
-  const t = totales(m);
-  const unpago = delMes(m, c=>!esCuota(c) && c.moneda!=='USD');
+  const tjs = tarjetasEfectivo();
+  const unpago = delMes(m, c=>!esCuota(c) && c.moneda!=='USD' && tjs.includes(c.tarjeta_id) && c.de_quien!=='hermana' && !c.revisar);
+  const total = unpago.reduce((s,c)=>s+c.monto_cuota,0);
   const tild = unpago.filter(c=>c.apartado).reduce((s,c)=>s+c.monto_cuota,0);
-  const cuotasOk = D.apartados.some(a=>a.mes===m && a.clave==='cuotas');
   const suelto = (D.config.efectivo_mes===m ? Number(D.config.efectivo_suelto||0) : 0);
-  const apartado = tild + (cuotasOk ? t.cuotas : 0) + suelto;
-  return {total:t.ars, apartado, falta: Math.max(0, t.ars - apartado), unpago, cuotasOk, cuotas:t.cuotas, suelto};
+  const apartado = tild + suelto;
+  return {total, apartado, falta: Math.max(0, total - apartado), sobra: Math.max(0, apartado - total), unpago, suelto};
 }
 function deudaHermana(){
   const mA = mesAbierto();
@@ -252,17 +254,13 @@ function vInicio(){
     ${t.her?`<div class="row"><span class="muted">De eso, de tu hermana</span><span style="color:var(--her)">${fmt(t.her)}</span></div>`:''}
   </div>
   <div class="card"><h2>¿Puedo gastar?</h2>${gastar}</div>
-  <div class="card"><h2>Efectivo para pagar ${mesNom(mA)}</h2>
-    <div class="row"><span>Tenés que juntar</span><b>${fmt(e.total)}</b></div>
+  <div class="card"><h2>Efectivo para la Visa de ${mesNom(mA)}</h2>
+    <div class="row"><span>Compras en 1 pago</span><b>${fmt(e.total)}</b></div>
     <div class="row"><span>Ya apartaste</span><b class="verde">${fmt(e.apartado)}</b></div>
-    <div class="row"><span>Te falta apartar</span><b class="${e.falta?'rojo':'verde'}">${fmt(e.falta)}</b></div>
+    ${e.sobra>0?`<div class="row"><span>Te sobran</span><b class="verde">${fmt(e.sobra)}</b></div>`:`<div class="row"><span>Te falta apartar</span><b class="${e.falta?'rojo':'verde'}">${fmt(e.falta)}</b></div>`}
     ${e.falta>0?`<button class="btn" onclick="apartarTodo('${mA}')">Ya aparté todo lo que falta (${fmt(e.falta)})</button>`:'<div class="muted" style="margin-top:8px">Tenés todo apartado para este resumen.</div>'}
-    <div class="sec-tit" style="margin-left:0">Marcá lo que vas apartando</div>
-    <div class="item"><div class="tilde ${e.cuotasOk?'on':''}" onclick="tildeCuotas('${mA}')">✓</div>
-      <div class="info"><div class="nom">Cuotas de ${mesNom(mA)}</div><div class="muted">todas las tarjetas</div></div><div class="monto">${fmt(e.cuotas)}</div></div>
-    ${pend.slice(0,8).map(c=>itemHTML(c)).join('')}
-    ${pend.length>8?`<div class="muted" style="padding-top:8px">y ${pend.length-8} más en Compras</div>`:''}
-    ${e.suelto?`<div class="muted" style="padding-top:8px">Incluye ${fmt(e.suelto)} de efectivo suelto (lo podés cambiar en Ajustes).</div>`:''}
+    ${pend.length?`<div class="sec-tit" style="margin-left:0">Marcá lo que vas apartando</div>${pend.slice(0,8).map(c=>itemHTML(c)).join('')}${pend.length>8?`<div class="muted" style="padding-top:8px">y ${pend.length-8} más en Compras</div>`:''}`:''}
+    <div class="muted" style="padding-top:8px">Solo cuenta lo que pagás en 1 pago con la Visa 3187. Las cuotas, lo de tu hermana y lo que está para revisar no entran.${e.suelto?` Incluye ${fmt(e.suelto)} de efectivo suelto (lo cambiás en Ajustes).`:''}</div>
   </div>`;
 }
 
@@ -273,7 +271,7 @@ function itemHTML(c, m){
   const quien = c.de_quien!=='nico' ? `<span class="chip ${c.de_quien==='hermana'?'her':'meli'}">${QUIEN[c.de_quien]}</span>` : '';
   const rev = c.revisar ? '<span class="chip rev">revisar</span>' : '';
   const monto = c.moneda==='USD' ? usd(cuotaEn(c,m)||c.monto_cuota) : fmt(cuotaEn(c,m)||c.monto_cuota);
-  const tilde = (!esCuota(c) && c.moneda!=='USD') ? `<div class="tilde ${c.apartado?'on':''}" onclick="event.stopPropagation();tilde('${c.id}')">✓</div>` : '<div style="width:30px"></div>';
+  const tilde = (!esCuota(c) && c.moneda!=='USD' && tarjetasEfectivo().includes(c.tarjeta_id) && c.de_quien!=='hermana') ? `<div class="tilde ${c.apartado?'on':''}" onclick="event.stopPropagation();tilde('${c.id}')">✓</div>` : '<div style="width:30px"></div>';
   return `<div class="item" onclick="abrirCompra('${c.id}')">${tilde}
     <div class="info"><div class="nom">${esc(c.comercio)}</div><div class="muted">${fechaCorta(c.fecha)} · ${tj.nombre.replace('BBVA ','')} ${tj.ultimos4}${quien}${cuotaTxt}${rev}</div></div>
     <div class="monto">${monto}${esCuota(c)&&!viejo(c)?`<div class="muted">total ${fmt(c.monto_cuota*c.cuotas)}</div>`:''}</div></div>`;
@@ -351,7 +349,6 @@ async function apartarTodoOk(m){
   const e = efectivo(m);
   try {
     await store.marcar(e.unpago.filter(c=>!c.apartado).map(c=>c.id), true);
-    if (!e.cuotasOk) await store.apartarCuotas(m, true);
     if (e.suelto) await store.config('efectivo_suelto', 0);
     toast('Listo, todo apartado');
   } catch(x){ err(x) }
