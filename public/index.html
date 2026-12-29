@@ -194,13 +194,13 @@ function delMes(m, filtro){
   return D.compras.filter(c => cuotaEn(c,m)>0 && (!filtro || filtro(c)));
 }
 function totales(m){
-  const r = {ars:0, usd:0, nos:0, her:0, cuotas:0, unpago:0, cuotasNos:0, porTarjeta:{}};
+  const r = {ars:0, usd:0, nos:0, her:0, cuotas:0, unpago:0, cuotasNos:0, cuotasHer:0, porTarjeta:{}};
   delMes(m).forEach(c => {
     const v = cuotaEn(c,m);
     if (c.moneda==='USD') { r.usd += v; return; }
     r.ars += v; r.porTarjeta[c.tarjeta_id] = (r.porTarjeta[c.tarjeta_id]||0)+v;
     if (c.de_quien==='hermana') r.her += v; else r.nos += v;
-    if (esCuota(c)) { r.cuotas += v; if (c.de_quien!=='hermana') r.cuotasNos += v; } else r.unpago += v;
+    if (esCuota(c)) { r.cuotas += v; if (c.de_quien!=='hermana') r.cuotasNos += v; else r.cuotasHer += v; } else r.unpago += v;
   });
   return r;
 }
@@ -246,14 +246,15 @@ function vInicio(){
   const pend = e.unpago.filter(c=>!c.apartado);
   let gastar;
   if (tope) {
-    const queda = tope - t.nos, pct = Math.min(100, t.nos/tope*100);
+    const queda = tope - t.cuotasNos, pct = Math.min(100, t.cuotasNos/tope*100);
+    const sig = [1,2].map(k=>{ const m=addMes(mA,k), q=tope-totales(m).cuotasNos; return `<div class="row"><span class="muted">${mesNom(m)}</span><b class="${q<0?'rojo':'verde'}">${q<0?'te pasás '+fmt(-q):'quedan '+fmt(q)}</b></div>`; }).join('');
     gastar = `<div class="big ${queda<0?'rojo':'verde'}">${fmt(queda)}</div>
-      <div class="muted">${queda<0?'Te pasaste del tope':'te quedan'} de tu tope de ${fmt(tope)} para ${mesNom(mA)}</div>
+      <div class="muted">${queda<0?'te pasaste':'te quedan'} para cuotas en ${mesNom(mA)}, con un tope de ${fmt(tope)}</div>
       <div class="bar ${queda<0?'mal':''}"><div style="width:${pct}%"></div></div>
-      <div class="muted">Ya gastaste ${fmt(t.nos)} (vos y Meli): ${fmt(t.cuotasNos)} en cuotas y ${fmt(t.nos-t.cuotasNos)} en 1 pago. Lo de tu hermana no cuenta.</div>`;
+      <div class="muted">Ya tenés ${fmt(t.cuotasNos)} en cuotas (vos y Meli). Lo de tu hermana no cuenta.</div>${sig}`;
   } else {
-    gastar = `<div class="muted">Poné cuánto querés gastar por mes con las tarjetas y te digo cuánto te queda.</div>
-      <button class="btn sec" onclick="editarTope()">Poner mi tope mensual</button>`;
+    gastar = `<div class="muted">Poné cuánto querés tener como máximo en cuotas por mes y te digo cuánto te queda.</div>
+      <button class="btn sec" onclick="editarTope()">Poner mi tope de cuotas</button>`;
   }
   const mP = mesPorPagar();
   let cerrado = '';
@@ -270,7 +271,7 @@ function vInicio(){
     <div class="row"><span class="muted">En 1 pago</span><span>${fmt(t.unpago)}</span></div>
     ${t.her?`<div class="row"><span class="muted">De eso, de tu hermana</span><span style="color:var(--her)">${fmt(t.her)}</span></div>`:''}
   </div>
-  <div class="card"><h2>¿Puedo gastar?</h2>${gastar}</div>
+  <div class="card"><h2>¿Puedo sacar algo en cuotas?</h2>${gastar}</div>
   ${cardEfectivo(mA, pend, e)}`;
 }
 function cardEfectivo(mA, pend, e){
@@ -319,16 +320,14 @@ function vCompras(){
 function vCuotas(){
   const mA = mesAbierto(); const tope = D.config.tope_mensual ? Number(D.config.tope_mensual) : null;
   const meses = Array.from({length:12},(_,k)=>addMes(mA,k));
-  const datos = meses.map(m => { const t=totales(m); return {m, nos: t.nos, her: t.her, cuo: t.cuotasNos, usd:t.usd}; });
+  const datos = meses.map(m => { const t=totales(m); return {m, nos: t.cuotasNos, her: t.cuotasHer}; });
   const max = Math.max(1, ...datos.map(d=>d.nos+d.her), tope||0);
-  let h = `<div class="card"><h2>Lo que ya tenés comprometido por mes</h2>
-    <div class="muted" style="margin-bottom:6px">Azul: vos y Meli. Violeta: tu hermana. ${mesNom(mA)} incluye las compras en 1 pago; los meses que siguen, solo cuotas.</div>
-    ${datos.map(d=>`<div class="mes" onclick="verMes('${d.m}')"><div class="lbl">${mesCorto(d.m)}</div>
+  let h = `<div class="card"><h2>Cuotas que ya tenés por mes</h2>
+    <div class="muted" style="margin-bottom:6px">Azul: vos y Meli. Violeta: tu hermana (no cuenta para el tope).${tope?` A la derecha, lo que te queda de tu tope de ${fmt(tope)}.`:''}</div>
+    ${datos.map(d=>{ const q = tope ? tope-d.nos : null; return `<div class="mes" onclick="verMes('${d.m}')"><div class="lbl">${mesCorto(d.m)}</div>
       <div class="barra"><div class="a" style="width:${d.nos/max*100}%"></div><div class="h" style="width:${d.her/max*100}%"></div></div>
-      <div class="val">${fmt(d.nos+d.her)}</div></div>`).join('')}
-    ${tope?`<div class="muted" style="margin-top:6px">Tu tope es ${fmt(tope)} por mes.</div>`:''}</div>`;
-  const sig = datos[1];
-  if (tope && sig) h += `<div class="card"><h2>${mesNom(sig.m)}</h2><div>Ya tenés ${fmt(sig.nos)} en cuotas. Te quedarían <b class="${tope-sig.nos<0?'rojo':'verde'}">${fmt(tope-sig.nos)}</b> para gastar.</div></div>`;
+      <div class="val ${q!==null?(q<0?'rojo':'verde'):''}">${q!==null?(q<0?'-'+fmt(-q).slice(0):fmt(q)):fmt(d.nos+d.her)}</div></div>`; }).join('')}
+    ${tope?'':'<button class="btn sec" onclick="editarTope()">Poner mi tope de cuotas</button>'}</div>`;
   if (mesSel) {
     const l = delMes(mesSel).sort((a,b)=>cuotaEn(b,mesSel)-cuotaEn(a,mesSel));
     h += `<div class="sec-tit">Detalle de ${mesNom(mesSel)}</div><div class="card">${l.map(c=>itemHTML(c,mesSel)).join('')}</div>`;
@@ -352,7 +351,7 @@ function vHermana(){
 
 function vAjustes(){
   const mA = mesAbierto();
-  return `<div class="card"><h2>Tope mensual</h2><div class="row"><span>${D.config.tope_mensual?fmt(Number(D.config.tope_mensual)):'Sin tope'}</span><button class="chip" onclick="editarTope()">cambiar</button></div></div>
+  return `<div class="card"><h2>Tope de cuotas por mes</h2><div class="row"><span>${D.config.tope_mensual?fmt(Number(D.config.tope_mensual)):'Sin tope'}</span><button class="chip" onclick="editarTope()">cambiar</button></div></div>
   <div class="card"><h2>Efectivo suelto para ${mesNom(mA)}</h2>
     <div class="muted">Plata que ya guardaste y no marcaste en ninguna compra.</div>
     <div class="row"><span>${fmt(D.config.efectivo_mes===mA?Number(D.config.efectivo_suelto||0):0)}</span><button class="chip" onclick="editarSuelto()">cambiar</button></div></div>
@@ -408,12 +407,26 @@ function pintarForm(){
   </div></div>`;
   cerrar(); const d=document.createElement('div'); d.id='sheet'; d.innerHTML=html; document.body.appendChild(d); pintarCuota();
 }
-function pintarCuota(){ const t=parseFloat(form.total)||0; const el=$('#f-cuota'); if(el) el.textContent = form.c.cuotas>1&&t ? `${form.c.cuotas} cuotas de ${fmt2(t/form.c.cuotas)}` : ''; }
+// Meses en que esta compra en cuotas te haría pasar el tope.
+function excesoTope(c, total){
+  const tope = D.config.tope_mensual ? Number(D.config.tope_mensual) : null;
+  if (!tope || !esCuota({...c, cuotas:c.cuotas}) || c.cuotas<2 || c.de_quien==='hermana' || c.moneda==='USD' || !total) return [];
+  const cuota = total/c.cuotas, mes0 = mesResumen(c.tarjeta_id, c.fecha), r = [];
+  for (let k=0;k<c.cuotas;k++){ const m=addMes(mes0,k); const ya = totales(m).cuotasNos - (c.id ? cuotaEn(D.compras.find(x=>x.id===c.id)||{},m)||0 : 0);
+    if (ya + cuota > tope) r.push({m, exceso: ya+cuota-tope}); }
+  return r;
+}
+function pintarCuota(){ const t=parseFloat(form.total)||0; const el=$('#f-cuota'); if(!el) return;
+  let txt = form.c.cuotas>1&&t ? `${form.c.cuotas} cuotas de ${fmt2(t/form.c.cuotas)}` : '';
+  const ex = excesoTope(form.c, t);
+  el.innerHTML = esc(txt) + (ex.length ? `<div class="rojo" style="margin-top:4px">Te pasás del tope en ${ex.map(x=>mesNom(x.m)).join(', ')} (hasta ${fmt(Math.max(...ex.map(x=>x.exceso)))} de más).</div>` : ''); }
 function setF(k,v){ form.c[k]=v; if(k==='tarjeta_id') form.c.primer_mes=null; pintarForm(); }
 function cerrar(){ const s=$('#sheet'); if(s) s.remove(); }
 async function guardarForm(){
   const c = form.c; const t = parseFloat(form.total);
   if (!t || t<=0) return toast('Poné el monto');
+  if (!form.ok_tope) { const ex = excesoTope(c, t);
+    if (ex.length) return preguntar(`Con esta compra te pasás del tope de cuotas en ${ex.map(x=>mesNom(x.m)).join(', ')}. ¿La cargo igual?`, ()=>{ form.ok_tope=true; pintarForm(); guardarForm(); }, 'Sí, cargala'); }
   if (!c.comercio.trim()) c.comercio = 'Compra';
   if (!viejo(c)) c.monto_cuota = Math.round(t/c.cuotas*100)/100;
   if (!viejo(c) || !c.primer_mes) c.primer_mes = mesResumen(c.tarjeta_id, c.fecha);
@@ -441,7 +454,7 @@ function pedir(titulo, valor, cb, tipo='number'){
   cerrar(); document.body.appendChild(d); $('#p-v').focus();
   $('#p-ok').onclick = async ()=>{ try{ await cb($('#p-v').value); cerrar(); render(); }catch(e){err(e)} };
 }
-function editarTope(){ pedir('¿Cuánto querés gastar por mes con las tarjetas?', D.config.tope_mensual, v=>store.config('tope_mensual', v?Number(v):null)); }
+function editarTope(){ pedir('¿Cuánto querés tener como máximo en cuotas por mes?', D.config.tope_mensual, v=>store.config('tope_mensual', v?Number(v):null)); }
 function editarSuelto(){ const mA=mesAbierto(); pedir('Efectivo suelto para '+mesNom(mA), D.config.efectivo_mes===mA?D.config.efectivo_suelto:0, async v=>{ await store.config('efectivo_mes', mA); await store.config('efectivo_suelto', Number(v)||0); }); }
 function editarCierre(tid){
   const p = proxCierre(tid)||{cierre:hoy(),vence:hoy()};
