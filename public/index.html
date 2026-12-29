@@ -216,11 +216,12 @@ function totales(m){
   });
   return r;
 }
-// Efectivo: solo compras en 1 pago, en pesos, de las tarjetas elegidas (la Visa 3187), que no sean de tu hermana ni estén para revisar.
+// Efectivo: solo compras en 1 pago, en pesos, de las tarjetas elegidas (la Visa 3187), que no sean de la familia, ni suscripciones, ni estén para revisar.
+const vaAlEfectivo = c => !esCuota(c) && c.moneda!=='USD' && tarjetasEfectivo().includes(c.tarjeta_id) && !esFam(c);
 const tarjetasEfectivo = () => D.config.tarjetas_efectivo || ['visa3187'];
 function efectivo(m){
   const tjs = tarjetasEfectivo();
-  const unpago = delMes(m, c=>!esCuota(c) && c.moneda!=='USD' && tjs.includes(c.tarjeta_id) && !esFam(c) && !c.revisar);
+  const unpago = delMes(m, c=>!esCuota(c) && c.moneda!=='USD' && tjs.includes(c.tarjeta_id) && !esFam(c) && !c.revisar && !c.sin_efectivo);
   const total = unpago.reduce((s,c)=>s+c.monto_cuota,0);
   const tild = unpago.filter(c=>c.apartado).reduce((s,c)=>s+c.monto_cuota,0);
   const suelto = (D.config.efectivo_mes===m ? Number(D.config.efectivo_suelto||0) : 0);
@@ -294,7 +295,7 @@ function cardEfectivo(mA, pend, e){
     ${e.sobra>0?`<div class="row"><span>Te sobran</span><b class="verde">${fmt(e.sobra)}</b></div>`:`<div class="row"><span>Te falta apartar</span><b class="${e.falta?'rojo':'verde'}">${fmt(e.falta)}</b></div>`}
     ${e.falta>0?`<button class="btn" onclick="apartarTodo('${mA}')">Ya aparté todo lo que falta (${fmt(e.falta)})</button>`:'<div class="muted" style="margin-top:8px">Tenés todo apartado para este resumen.</div>'}
     ${pend.length?`<div class="sec-tit" style="margin-left:0">Marcá lo que vas apartando</div>${pend.slice(0,8).map(c=>itemHTML(c)).join('')}${pend.length>8?`<div class="muted" style="padding-top:8px">y ${pend.length-8} más en Compras</div>`:''}`:''}
-    <div class="muted" style="padding-top:8px">Solo cuenta lo que pagás en 1 pago con la Visa 3187. Las cuotas, lo de tu familia y lo que está para revisar no entran.${e.suelto?` Incluye ${fmt(e.suelto)} de efectivo suelto (lo cambiás en Ajustes).`:''}</div>
+    <div class="muted" style="padding-top:8px">Solo cuenta lo que pagás en 1 pago con la Visa 3187. Las cuotas, las suscripciones, lo de tu familia y lo que está para revisar no entran.${e.suelto?` Incluye ${fmt(e.suelto)} de efectivo suelto (lo cambiás en Ajustes).`:''}</div>
   </div>`;
 }
 
@@ -305,9 +306,10 @@ function itemHTML(c, m){
   const quien = c.de_quien!=='nico' ? `<span class="chip ${esFam(c)?'her':'meli'}">${esc(nombreDe(c.de_quien))}</span>` : '';
   const rev = c.revisar ? '<span class="chip rev">revisar</span>' : '';
   const monto = c.moneda==='USD' ? usd(cuotaEn(c,m)||c.monto_cuota) : fmt(cuotaEn(c,m)||c.monto_cuota);
-  const tilde = (!esCuota(c) && c.moneda!=='USD' && tarjetasEfectivo().includes(c.tarjeta_id) && !esFam(c)) ? `<div class="tilde ${c.apartado?'on':''}" onclick="event.stopPropagation();tilde('${c.id}')">✓</div>` : '<div style="width:30px"></div>';
+  const sus = c.sin_efectivo && vaAlEfectivo(c) ? '<span class="chip">no se separa</span>' : '';
+  const tilde = (vaAlEfectivo(c) && !c.sin_efectivo) ? `<div class="tilde ${c.apartado?'on':''}" onclick="event.stopPropagation();tilde('${c.id}')">✓</div>` : '<div style="width:30px"></div>';
   return `<div class="item" onclick="abrirCompra('${c.id}')">${tilde}
-    <div class="info"><div class="nom">${esc(c.comercio)}</div><div class="muted">${fechaCorta(c.fecha)} · ${tj.nombre.replace('BBVA ','')} ${tj.ultimos4}${quien}${cuotaTxt}${rev}</div></div>
+    <div class="info"><div class="nom">${esc(c.comercio)}</div><div class="muted">${fechaCorta(c.fecha)} · ${tj.nombre.replace('BBVA ','')} ${tj.ultimos4}${quien}${cuotaTxt}${sus}${rev}</div></div>
     <div class="monto">${monto}${esCuota(c)&&!viejo(c)?`<div class="muted">total ${fmt(c.monto_cuota*c.cuotas)}</div>`:''}</div></div>`;
 }
 const esc = s => String(s||'').replace(/[&<>"]/g, ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[ch]));
@@ -502,6 +504,7 @@ function pintarForm(){
     <label>Comercio o detalle</label><input id="f-com" value="${esc(c.comercio)}" placeholder="Ej: Coto" oninput="form.c.comercio=this.value">
     <label>Fecha</label><input id="f-fecha" type="date" value="${c.fecha}" onchange="form.c.fecha=this.value;form.c.primer_mes=null;pintarCuota()">
     <label>Moneda</label><div class="seg">${['ARS','USD'].map(m=>`<button class="${c.moneda===m?'on':''}" onclick="setF('moneda','${m}')">${m==='ARS'?'Pesos':'Dólares'}</button>`).join('')}</div>
+    ${vaAlEfectivo({...c, cuotas:c.cuotas}) && !viejo(c) ? `<label>¿La separás en efectivo?</label><div class="seg"><button class="${!c.sin_efectivo?'on':''}" onclick="setF('sin_efectivo',false)">Sí</button><button class="${c.sin_efectivo?'on':''}" onclick="setF('sin_efectivo',true)">No, es suscripción</button></div>` : ''}
     <div class="muted" style="margin-top:10px">Entra en el resumen de <b>${mesNom(mes)}</b>.</div>
     <button class="btn" onclick="guardarForm()">Guardar</button>
     ${nueva?'':'<button class="btn peligro" onclick="borrarForm()">Borrar compra</button>'}
