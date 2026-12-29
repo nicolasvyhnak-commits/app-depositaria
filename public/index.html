@@ -104,12 +104,13 @@ const store = {
   async load(){
     if (PREVIEW) { D = JSON.parse(JSON.stringify(window.TJ_SEED)); return; }
     const q = async t => { const {data,error} = await sb.from(t).select('*'); if (error) throw error; return data; };
-    const [tarjetas,cierres,compras,apartados,devoluciones,config] = await Promise.all(
-      ['tj_tarjetas','tj_cierres','tj_compras','tj_apartados','tj_devoluciones','tj_config'].map(q));
+    const [tarjetas,cierres,compras,apartados,devoluciones,config,presu] = await Promise.all(
+      ['tj_tarjetas','tj_cierres','tj_compras','tj_apartados','tj_devoluciones','tj_config','tj_presu'].map(q));
+    presu.forEach(p => { p.monto = Number(p.monto); });
     const cfg = {}; config.forEach(r => cfg[r.clave] = r.valor);
     compras.forEach(c => { c.monto_cuota = Number(c.monto_cuota); });
     devoluciones.forEach(c => { c.monto = Number(c.monto); });
-    D = {tarjetas, cierres, compras, apartados, devoluciones, config: cfg};
+    D = {tarjetas, cierres, compras, apartados, devoluciones, config: cfg, presu};
   },
   async guardarCompra(c){
     if (PREVIEW) { const i=D.compras.findIndex(x=>x.id===c.id); if(i>=0) D.compras[i]=c; else { c.id=c.id||crypto.randomUUID(); D.compras.push(c); } return; }
@@ -150,6 +151,13 @@ const store = {
     D.devoluciones = D.devoluciones.filter(x=>x.id!==id);
     if (PREVIEW) return;
     const {error} = await sb.from('tj_devoluciones').delete().eq('id',id); if (error) throw error;
+  },
+  async presu(fila){   // fila con monto null = borrar
+    D.presu = (D.presu||[]).filter(p=>!(p.mes===fila.mes && p.concepto===fila.concepto));
+    if (fila.monto!==null) D.presu.push(fila);
+    if (PREVIEW) return;
+    const r = fila.monto===null ? await sb.from('tj_presu').delete().eq('mes',fila.mes).eq('concepto',fila.concepto) : await sb.from('tj_presu').upsert(fila);
+    if (r.error) throw r.error;
   },
   async cierre(c){
     D.cierres = D.cierres.filter(x=>!(x.tarjeta_id===c.tarjeta_id && x.cierre===c.cierre)); D.cierres.push(c);
@@ -233,12 +241,12 @@ let vista = 'inicio', mesSel = null;
 function render(){
   if (!D) return;
   const mA = mesAbierto();
-  const vistas = {inicio:vInicio, compras:vCompras, cuotas:vCuotas, familia:vFamilia, ajustes:vAjustes};
+  const vistas = {inicio:vInicio, compras:vCompras, cuotas:vCuotas, familia:vFamilia, mes:vMes, ajustes:vAjustes};
   $('#app').innerHTML = `
     <header><h1>Mis tarjetas</h1><div class="sub">Resumen abierto: ${mesNom(mA)} · cierra el ${fechaCorta((proxCierre(D.tarjetas[0].id)||{cierre:hoy()}).cierre)}</div></header>
     <main>${PREVIEW?'<div class="aviso">Vista previa con tus datos al 28/12. Podés tocar todo, pero los cambios no se guardan.</div>':''}${vistas[vista]()}</main>
     <button class="fab" onclick="abrirCompra()">+ Cargar compra</button>
-    <nav>${[['inicio','🏠','Inicio'],['compras','🧾','Compras'],['cuotas','📅','Cuotas'],['familia','👨‍👩‍👧','Familia'],['ajustes','⚙️','Ajustes']]
+    <nav>${[['inicio','🏠','Inicio'],['compras','🧾','Compras'],['cuotas','📅','Cuotas'],['mes','📊','Mes'],['familia','👨‍👩‍👧','Familia'],['ajustes','⚙️','Ajustes']]
       .map(([k,i,t])=>`<button class="${vista===k?'on':''}" onclick="ir('${k}')"><b>${i}</b>${t}</button>`).join('')}</nav>`;
 }
 function ir(v){ vista=v; mesSel=null; render(); window.scrollTo(0,0); }
@@ -338,6 +346,86 @@ function vCuotas(){
   }
   return h;
 }
+// ===== Presupuesto del mes (como el Excel) =====
+const CATS = [
+  ['conect','Conectividad',['Internet + Celular','Celular Meli']],
+  ['casa','Gastos de la casa',['ABL','Gas','Luz','Expensas']],
+  ['tarjetas','Tarjetas',['Visa Banco Francés','Mastercard Banco Francés','Visa Supervielle','Visa Banco Ciudad']],
+  ['educ','Educación',['Jardín de Felipe']],
+  ['prest','Préstamos',['Hipotecario','Otro préstamo']],
+  ['auto','Auto',['Patente','Otro (auto)']],
+  ['otros','Otros gastos',[]],
+  ['ingreso','Ingresos',['Sueldo Nico','Sueldo Meli','Extra / Bono']],
+];
+const TARJ_APP = {'Visa Banco Francés':'visa3187','Mastercard Banco Francés':'mc0733','Visa Supervielle':'sup3826'};
+const PRIMER_MES_APP = '2027-01';   // desde acá las tarjetas salen de la app
+const FIJOS = ['conect','casa','educ','prest','auto'];
+let mesPresu = null;
+function valorPresu(m, con){
+  const f = (D.presu||[]).find(p=>p.mes===m && p.concepto===con);
+  if (f) return {v:f.monto, app:false};
+  if (TARJ_APP[con] && m >= PRIMER_MES_APP) return {v: totales(m).porTarjeta[TARJ_APP[con]]||0, app:true};
+  return {v:null, app:false};
+}
+function conceptos(m, cat){
+  const base = (CATS.find(c=>c[0]===cat)||[])[2]||[];
+  const extra = [...new Set((D.presu||[]).filter(p=>p.categoria===cat && p.mes===m && !base.includes(p.concepto)).map(p=>p.concepto))];
+  return [...base, ...extra];
+}
+function resumenPresu(m){
+  const r = {gastos:0, ingresos:0, fijos:0, sueldos:0, porCat:{}, hay:false};
+  CATS.forEach(([cat]) => { let s=0; conceptos(m,cat).forEach(con=>{ const x=valorPresu(m,con); if (x.v!==null){ s+=x.v; if(!x.app) r.hay=true; } }); r.porCat[cat]=s;
+    if (cat==='ingreso') r.ingresos=s; else r.gastos+=s; if (FIJOS.includes(cat)) r.fijos+=s; });
+  r.sueldos = ['Sueldo Nico','Sueldo Meli'].reduce((s,c)=>s+(valorPresu(m,c).v||0),0);
+  r.saldo = r.ingresos - r.gastos;
+  const [y,mm] = m.split('-').map(Number); r.dias = new Date(y,mm,0).getDate(); r.porDia = r.saldo / r.dias;
+  return r;
+}
+// Tope sugerido: 25% de lo que queda de los sueldos después de los gastos fijos (promedio de los últimos 3 meses con datos, sin bonos).
+function topeSugerido(){
+  const meses = [...new Set((D.presu||[]).map(p=>p.mes))].sort().filter(m=>{ const r=resumenPresu(m); return r.sueldos>0; }).slice(-3);
+  if (!meses.length) return null;
+  const disp = meses.reduce((s,m)=>{ const r=resumenPresu(m); return s + r.sueldos - r.fijos; },0)/meses.length;
+  return {meses, disp, tope: Math.round(disp*0.25/1000)*1000};
+}
+function vMes(){
+  const m = mesPresu || mesAbierto(); const r = resumenPresu(m);
+  const ant = addMes(m,-1);
+  let h = `<div class="card" style="display:flex;justify-content:space-between;align-items:center">
+    <button class="chip" onclick="mesPresu='${ant}';render()">‹ ${mesNom(ant)}</button>
+    <b style="text-transform:capitalize">${mesNom(m)} ${m.slice(0,4)}</b>
+    <button class="chip" onclick="mesPresu='${addMes(m,1)}';render()">${mesNom(addMes(m,1))} ›</button></div>
+  <div class="card"><h2>Saldo del mes</h2>
+    <div class="big ${r.saldo<0?'rojo':'verde'}">${fmt(r.saldo)}</div>
+    <div class="muted">${fmt(r.porDia)} por día (${r.dias} días)</div>
+    <div class="row"><span>Ingresos</span><b>${fmt(r.ingresos)}</b></div>
+    <div class="row"><span>Gastos</span><b>${fmt(r.gastos)}</b></div>
+    ${!r.hay?`<button class="btn sec" onclick="copiarMes('${m}')">Copiar gastos fijos e ingresos de ${mesNom(ant)}</button>`:''}</div>`;
+  CATS.forEach(([cat,nom]) => {
+    const cons = conceptos(m,cat);
+    h += `<div class="card"><h2>${nom} · ${fmt(r.porCat[cat])}</h2>${cons.map(con=>{ const x=valorPresu(m,con);
+      return `<div class="row" onclick="${x.app?`toast('Sale de las compras cargadas en la app')`:`editarPresu('${m}','${cat}','${esc(con).replace(/'/g,"\\'")}')`}"><span>${esc(con)}${x.app?' <span class="chip">de la app</span>':''}${con==='Visa Banco Ciudad'?' <span class="chip meli">Meli</span>':''}</span><b>${x.v===null?'<span class="muted">—</span>':fmt(x.v)}</b></div>`; }).join('')}
+      ${cat==='otros'||cat==='ingreso'?`<div style="text-align:right;margin-top:6px"><span class="chip" onclick="nuevoConcepto('${m}','${cat}')">+ agregar</span></div>`:''}</div>`;
+  });
+  const s = topeSugerido();
+  if (s) h += `<div class="card"><h2>Tope de cuotas sugerido</h2>
+    <div>Después de los gastos fijos te quedan unos <b>${fmt(s.disp)}</b> por mes de los sueldos (promedio de ${s.meses.map(mesNom).join(', ')}, sin bonos).</div>
+    <div style="margin-top:6px">Si dejás un 25% para cuotas, el tope sería <b>${fmt(s.tope)}</b>.</div>
+    <button class="btn sec" onclick="usarTope(${s.tope})">Usar ${fmt(s.tope)} como tope</button></div>`;
+  return h;
+}
+function editarPresu(m, cat, con){
+  const x = valorPresu(m, con);
+  pedir(`${con} · ${mesNom(m)}`, x.v===null?'':x.v, v => store.presu({mes:m, concepto:con, categoria:cat, monto: v===''?null:Number(v)}));
+}
+function nuevoConcepto(m, cat){ pedir(cat==='ingreso'?'Nombre del ingreso':'Nombre del gasto', '', async v=>{ v=(v||'').trim(); if(!v) return; setTimeout(()=>editarPresu(m,cat,v),50); }, 'text'); }
+async function copiarMes(m){
+  const ant = addMes(m,-1); const filas = (D.presu||[]).filter(p=>p.mes===ant && p.categoria!=='tarjetas' && p.concepto!=='Extra / Bono' && p.monto>0);
+  if (!filas.length) return toast('No hay datos en '+mesNom(ant));
+  try { for (const f of filas) await store.presu({...f, mes:m}); toast('Copiado, cambiá lo que sea distinto'); render(); } catch(e){ err(e) }
+}
+async function usarTope(t){ try { await store.config('tope_mensual', t); toast('Tope de cuotas: '+fmt(t)); render(); } catch(e){ err(e) } }
+
 function verMes(m){ mesSel = m; render(); setTimeout(()=>window.scrollTo(0,document.body.scrollHeight),50); }
 
 function vFamilia(){
