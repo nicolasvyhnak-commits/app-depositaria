@@ -363,10 +363,10 @@ function vInicio(){
   }
   const mP = mesPorPagar();
   let cerrado = '';
-  if (mP) { const tp=totales(mP), ep=efectivo(mP), pp=ep.unpago.filter(c=>!c.apartado), limpio=mesLimpio(mP);
-    cerrado = `<div class="card"><h2>Resumen que se paga en ${mesNom(mP)}: ya cerró</h2><div class="muted">${rangoTxt(mP)}</div><div class="big">${fmt(tp.ars)}</div>${tp.usd&&dolarTj()?`<div class="muted">Incluye ${Object.entries(tp.usdTarjeta).map(([k,v])=>`${usd(v)} de la ${(D.tarjetas.find(x=>x.id===k)||{}).nombre||''} ${(D.tarjetas.find(x=>x.id===k)||{}).ultimos4||''}`).join(' y ')}, pasados a pesos con el dólar tarjeta (${fmt2(dolarTj())})</div>`:''}
-      <div class="muted">Vence el ${fechaCorta(venceDe(D.tarjetas[0].id,mP))}. ${limpio?'Sacaste de la vista sus compras en 1 pago.':'Cuando pase esa fecha, sus compras dejan de aparecer.'}</div>
-      ${limpio?`<div style="margin-top:8px"><span class="chip" onclick="limpiarMes('${mP}', false)">volver a mostrarlas</span></div>`:`<button class="btn sec" onclick="empezarDeCero('${mP}')">Empezar de 0: sacar las compras en 1 pago de este resumen</button>`}</div>` + (limpio ? '' : cardEfectivo(mP, pp, ep)); }
+  if (mP) { const tp=totales(mP);
+    // El resumen que ya cerró solo muestra el total a pagar: sus compras no se listan (siguen contando en todos los números).
+    cerrado = `<div class="card"><h2>Resumen que se paga en ${mesNom(mP)}: ya cerró</h2><div class="muted">${rangoTxt(mP)}</div><div class="big">${fmt(tp.ars)}</div>${tp.usd&&dolarTj()?`<div class="muted">Incluye ${usd(tp.usd)} pasados a pesos con el dólar tarjeta (${fmt2(dolarTj())})</div>`:''}
+      <div class="muted">Vence el ${fechaCorta(venceDe(D.tarjetas[0].id,mP))}. Sus compras ya no se muestran, pero siguen sumando en Mes, la planilla y lo de tu familia.</div></div>`; }
   return `
   ${cerrado}
   ${(D.presu||[]).some(p=>p.revisar)?`<div class="aviso" onclick="mesPresu='${((D.presu||[]).filter(p=>p.revisar).map(p=>p.mes).sort().pop())}';ir('mes')">Llegaron facturas de servicios con algo para revisar en la pestaña Mes. Tocá acá.</div>`:''}
@@ -421,7 +421,7 @@ function vCompras(){
   const mA = mesAbierto();
   const rev = D.compras.filter(c=>c.revisar && vigente(c));
   const mP = mesPorPagar();
-  const meses = mP ? [mP, mA, addMes(mA,1)] : [mA, addMes(mA,1)];
+  const meses = [mA, addMes(mA,1)];   // el resumen que ya cerró no se lista
   const futuras = D.compras.filter(c => c.primer_mes > addMes(mA,1));
   let h = '';
   if (rev.length) h += `<div class="sec-tit">Para revisar: ¿en cuotas? ¿de quién es?</div><div class="card">${rev.map(c=>itemHTML(c, c.primer_mes)).join('')}</div>`;
