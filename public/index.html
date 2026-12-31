@@ -241,7 +241,8 @@ function deudaDe(pid){
   let hastaAhora = 0;
   D.compras.filter(c=>c.de_quien===pid && c.moneda!=='USD').forEach(c=>{ for(let k=0;k<restantes(c);k++){ if (addMes(c.primer_mes,k)<=mA) hastaAhora+=c.monto_cuota; } });
   const dev = D.devoluciones.filter(d=>(d.de_quien||'hermana')===pid).reduce((s,d)=>s+d.monto,0);
-  return {total, hastaAhora, dev, debe: total-dev, debeYa: hastaAhora-dev};
+  const cuotasMes = D.compras.filter(c=>c.de_quien===pid && c.moneda!=='USD').reduce((s,c)=>s+cuotaEn(c,mA),0);
+  return {total, hastaAhora, dev, debe: total-dev, debeYa: hastaAhora-dev, cuotasMes};
 }
 
 // ===== Vistas =====
@@ -473,8 +474,8 @@ async function usarTope(t){ try { await store.config('tope_mensual', t); toast('
 
 function verMes(m){ mesSel = m; render(); setTimeout(()=>window.scrollTo(0,document.body.scrollHeight),50); }
 
-// Mes que se le cobra a la familia: el resumen cerrado que falta pagar, o si no hay, el que está abierto.
-const mesFamilia = () => mesPorPagar() || mesAbierto();
+// La familia te debe lo de los resúmenes que ya cerraron. Cuando cierra el próximo, se suma lo de ese mes.
+const mesFamilia = () => addMes(mesAbierto(), -1);
 function vFamilia(){
   const mA = mesFamilia();
   return familia().map(p => {
@@ -482,11 +483,11 @@ function vFamilia(){
     const comp = D.compras.filter(c=>c.de_quien===p.id).sort((a,b)=>b.fecha.localeCompare(a.fecha));
     const devs = D.devoluciones.filter(x=>(x.de_quien||'hermana')===p.id).sort((a,b)=>b.fecha.localeCompare(a.fecha));
     return `<div class="card"><h2>${esc(p.nombre)} te debe</h2>
-      <div class="big" style="color:var(--her)">${fmt(d.debeYa)}</div>
-      <div class="muted">contando hasta tu resumen de ${mesNom(mA)}</div>
+      <div class="big" style="color:var(--her)">${fmt(Math.max(0,d.debeYa))}</div>
+      <div class="muted">${d.debeYa>0.5 ? `de tu resumen de ${mesNom(mA)}, que ya cerró${d.debeYa-d.cuotasMes>0.5?' (incluye meses anteriores)':''}` : (()=>{ const pc=proxCierre(D.tarjetas[0].id); return `Está al día. Lo de ${mesNom(addMes(mA,1))} se suma cuando cierre la tarjeta${pc?', alrededor del '+fechaCorta(pc.cierre):''}.`; })()}</div>
       <div class="row"><span class="muted">Contando las cuotas que vienen</span><span>${fmt(d.debe)}</span></div>
       <div class="row"><span class="muted">Ya te devolvió</span><span>${fmt(d.dev)}</span></div>
-      <button class="btn" onclick="abrirDevolucion('${p.id}')">Me pasó plata</button>
+      <button class="btn" onclick="abrirDevolucion('${p.id}')">Me pagó</button>
       <div class="sec-tit" style="margin-left:0">Compras</div>
       ${comp.length?comp.map(c=>itemHTML(c, cuotaEn(c,mA)?mA:c.primer_mes)).join(''):`<div class="muted">Todavía no hay. Cuando cargues una, elegí "${esc(p.nombre)}".</div>`}
       ${devs.length?`<div class="sec-tit" style="margin-left:0">Lo que te devolvió</div>${devs.map(x=>`<div class="row"><span>${fechaCorta(x.fecha)} ${esc(x.nota||'')}</span><span>${fmt(x.monto)} <span class="chip" onclick="borrarDev('${x.id}')">borrar</span></span></div>`).join('')}`:''}
@@ -623,7 +624,7 @@ function editarCierre(tid){
 function abrirDevolucion(pid){
   const d=document.createElement('div'); d.id='sheet';
   d.innerHTML=`<div class="sheet-bg" onclick="if(event.target===this)cerrar()"><div class="sheet"><h3>${esc(nombreDe(pid))} te pasó plata</h3>
-    <label>Monto</label><input id="d-m" type="text" inputmode="decimal" placeholder="0,00"><label>Fecha</label><input id="d-f" type="date" value="${hoy()}">
+    <label>Monto</label><input id="d-m" type="text" inputmode="decimal" placeholder="0,00" value="${(()=>{ const x=deudaDe(pid).debeYa; return x>0.5?aTexto(Math.round(x*100)/100):''; })()}"><label>Fecha</label><input id="d-f" type="date" value="${hoy()}">
     <label>Nota (opcional)</label><input id="d-n"><button class="btn" id="d-ok">Guardar</button><button class="btn sec" onclick="cerrar()">Cancelar</button></div></div>`;
   cerrar(); document.body.appendChild(d);
   $('#d-ok').onclick = async ()=>{ const m=num($('#d-m').value); if(!m) return toast('Poné el monto, por ejemplo 9.359,32'); try{ await store.devolucion({monto:m, fecha:$('#d-f').value, nota:$('#d-n').value, de_quien:pid}); cerrar(); render(); toast('Anotado'); }catch(e){err(e)} };
