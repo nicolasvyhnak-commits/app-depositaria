@@ -104,13 +104,13 @@ const store = {
   async load(){
     if (PREVIEW) { D = JSON.parse(JSON.stringify(window.TJ_SEED)); return; }
     const q = async t => { const {data,error} = await sb.from(t).select('*'); if (error) throw error; return data; };
-    const [tarjetas,cierres,compras,apartados,devoluciones,config,presu] = await Promise.all(
-      ['tj_tarjetas','tj_cierres','tj_compras','tj_apartados','tj_devoluciones','tj_config','tj_presu'].map(q));
+    const [tarjetas,cierres,compras,apartados,devoluciones,config,presu,pagados] = await Promise.all(
+      ['tj_tarjetas','tj_cierres','tj_compras','tj_apartados','tj_devoluciones','tj_config','tj_presu','tj_pagados'].map(q));
     presu.forEach(p => { p.monto = Number(p.monto); });
     const cfg = {}; config.forEach(r => cfg[r.clave] = r.valor);
     compras.forEach(c => { c.monto_cuota = Number(c.monto_cuota); });
     devoluciones.forEach(c => { c.monto = Number(c.monto); });
-    D = {tarjetas, cierres, compras, apartados, devoluciones, config: cfg, presu};
+    D = {tarjetas, cierres, compras, apartados, devoluciones, config: cfg, presu, pagados};
   },
   async guardarCompra(c){
     if (PREVIEW) { const i=D.compras.findIndex(x=>x.id===c.id); if(i>=0) D.compras[i]=c; else { c.id=c.id||crypto.randomUUID(); D.compras.push(c); } return; }
@@ -151,6 +151,13 @@ const store = {
     D.devoluciones = D.devoluciones.filter(x=>x.id!==id);
     if (PREVIEW) return;
     const {error} = await sb.from('tj_devoluciones').delete().eq('id',id); if (error) throw error;
+  },
+  async pagado(mes, concepto, valor){   // tilde verde de la pestaña Mes, guardado en la base
+    D.pagados = (D.pagados||[]).filter(p=>!(p.mes===mes && p.concepto===concepto));
+    if (valor) D.pagados.push({mes, concepto});
+    if (PREVIEW) return;
+    const r = valor ? await sb.from('tj_pagados').upsert({mes, concepto}) : await sb.from('tj_pagados').delete().eq('mes',mes).eq('concepto',concepto);
+    if (r.error) throw r.error;
   },
   async presu(fila){   // fila con monto null = borrar
     D.presu = (D.presu||[]).filter(p=>!(p.mes===fila.mes && p.concepto===fila.concepto));
@@ -380,6 +387,13 @@ function valorPresu(m, con){
   if (TARJ_APP[con] && m >= PRIMER_MES_APP) return {v: totales(m).porTarjeta[TARJ_APP[con]]||0, app:true};
   return {v:null, app:false};
 }
+const esPagado = (m, con) => (D.pagados||[]).some(p=>p.mes===m && p.concepto===con);
+async function tildePagado(m, con){ try { await store.pagado(m, con, !esPagado(m, con)); } catch(e){ err(e) } render(); }
+function pagadoMes(m){   // cuánto de los gastos del mes ya marcaste como pagado
+  let pag=0, falta=0;
+  CATS.filter(c=>c[0]!=='ingreso').forEach(([cat]) => conceptos(m,cat).forEach(con => { const v=valorPresu(m,con).v; if (!v) return; if (esPagado(m,con)) pag+=v; else falta+=v; }));
+  return {pag, falta};
+}
 function conceptos(m, cat){
   const base = (CATS.find(c=>c[0]===cat)||[])[2]||[];
   const extra = [...new Set((D.presu||[]).filter(p=>p.categoria===cat && p.mes===m && !base.includes(p.concepto)).map(p=>p.concepto))];
@@ -413,11 +427,14 @@ function vMes(){
     <div class="muted">${fmt(r.porDia)} por día (${r.dias} días)</div>
     <div class="row"><span>Ingresos</span><b>${fmt(r.ingresos)}</b></div>
     <div class="row"><span>Gastos</span><b>${fmt(r.gastos)}</b></div>
+    ${(()=>{ const p=pagadoMes(m); return p.pag||p.falta ? `<div class="row"><span>Ya pagaste</span><b class="verde">${fmt(p.pag)}</b></div><div class="row"><span>Falta pagar</span><b>${fmt(p.falta)}</b></div>` : ''; })()}
     ${!r.hay?`<button class="btn sec" onclick="copiarMes('${m}')">Copiar gastos fijos e ingresos de ${mesNom(ant)}</button>`:''}</div>`;
   CATS.forEach(([cat,nom]) => {
     const cons = conceptos(m,cat);
     h += `<div class="card"><h2>${nom} · ${fmt(r.porCat[cat])}</h2>${cons.map(con=>{ const x=valorPresu(m,con);
-      return `<div class="row" onclick="${x.app?`toast('Sale de las compras cargadas en la app')`:`editarPresu('${m}','${cat}','${esc(con).replace(/'/g,"\\'")}')`}"><span>${esc(con)}${x.app?' <span class="chip">de la app</span>':''}${x.origen==='factura'?' <span class="chip">factura</span>':''}${x.revisar?' <span class="chip rev">revisar</span>':''}${con==='Visa Banco Ciudad'?' <span class="chip meli">Meli</span>':''}${x.revisar&&x.nota?`<br><span class="muted">${esc(x.nota)}</span>`:''}</span><b>${x.v===null?'<span class="muted">—</span>':fmt(x.v)}</b></div>`; }).join('')}
+      const conJs = esc(con).replace(/'/g,"\\'");
+      const tl = cat!=='ingreso' && x.v!==null ? `<span class="tilde ${esPagado(m,con)?'on':''}" style="display:inline-flex;width:26px;height:26px;font-size:14px;margin-right:8px;vertical-align:middle" onclick="event.stopPropagation();tildePagado('${m}','${conJs}')">✓</span>` : '';
+      return `<div class="row" onclick="${x.app?`toast('Sale de las compras cargadas en la app')`:`editarPresu('${m}','${cat}','${esc(con).replace(/'/g,"\\'")}')`}"><span>${tl}<span class="${esPagado(m,con)&&tl?'verde':''}">${esc(con)}</span>${x.app?' <span class="chip">de la app</span>':''}${x.origen==='factura'?' <span class="chip">factura</span>':''}${x.revisar?' <span class="chip rev">revisar</span>':''}${con==='Visa Banco Ciudad'?' <span class="chip meli">Meli</span>':''}${x.revisar&&x.nota?`<br><span class="muted">${esc(x.nota)}</span>`:''}</span><b>${x.v===null?'<span class="muted">—</span>':fmt(x.v)}</b></div>`; }).join('')}
       ${cat==='otros'||cat==='ingreso'?`<div style="text-align:right;margin-top:6px"><span class="chip" onclick="nuevoConcepto('${m}','${cat}')">+ agregar</span></div>`:''}</div>`;
   });
   const s = topeSugerido();
