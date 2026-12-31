@@ -259,6 +259,19 @@ function render(){
 }
 function ir(v){ vista=v; mesSel=null; render(); window.scrollTo(0,0); }
 
+// "Empezar de 0": meses cuyas compras en 1 pago ya no querés ver. No borra nada: siguen sumando en totales, Mes, planilla y familia.
+const mesesLimpios = () => D.config.meses_limpios || [];
+const mesLimpio = m => mesesLimpios().includes(m);
+const esUnPagoVisible = (c, m) => !(mesLimpio(m) && !esCuota(c));
+function empezarDeCero(m){
+  const e = efectivo(m), n = delMes(m, c=>!esCuota(c)).length;
+  preguntar(`Saco de la vista las ${n} compras en 1 pago del resumen de ${mesNom(m)}. No se borran: siguen sumando en los totales, en Mes, en la planilla y en lo de tu familia.${e.falta>0?` Ojo: todavía te falta apartar ${fmt(e.falta)} para ese resumen.`:''} ¿Sigo?`, ()=>limpiarMes(m, true), 'Sí, empezar de 0');
+}
+async function limpiarMes(m, valor){
+  const l = mesesLimpios().filter(x=>x!==m); if (valor) l.push(m);
+  try { await store.config('meses_limpios', l); } catch(e){ return err(e); }
+  render(); toast(valor ? 'Listo, empezás de 0' : 'Vuelven a aparecer');
+}
 function vInicio(){
   const mA = mesAbierto(), t = totales(mA), e = efectivo(mA);
   const tope = D.config.tope_mensual ? Number(D.config.tope_mensual) : null;
@@ -278,9 +291,10 @@ function vInicio(){
   }
   const mP = mesPorPagar();
   let cerrado = '';
-  if (mP) { const tp=totales(mP), ep=efectivo(mP), pp=ep.unpago.filter(c=>!c.apartado);
+  if (mP) { const tp=totales(mP), ep=efectivo(mP), pp=ep.unpago.filter(c=>!c.apartado), limpio=mesLimpio(mP);
     cerrado = `<div class="card"><h2>Resumen de ${mesNom(mP)}: ya cerró</h2><div class="big">${fmt(tp.ars)}</div>
-      <div class="muted">Vence el ${fechaCorta(venceDe(D.tarjetas[0].id,mP))}. Cuando pase esa fecha, sus compras dejan de aparecer.</div></div>` + cardEfectivo(mP, pp, ep); }
+      <div class="muted">Vence el ${fechaCorta(venceDe(D.tarjetas[0].id,mP))}. ${limpio?'Sacaste de la vista sus compras en 1 pago.':'Cuando pase esa fecha, sus compras dejan de aparecer.'}</div>
+      ${limpio?`<div style="margin-top:8px"><span class="chip" onclick="limpiarMes('${mP}', false)">volver a mostrarlas</span></div>`:`<button class="btn sec" onclick="empezarDeCero('${mP}')">Empezar de 0: sacar las compras en 1 pago de ${mesNom(mP)}</button>`}</div>` + (limpio ? '' : cardEfectivo(mP, pp, ep)); }
   return `
   ${cerrado}
   ${(D.presu||[]).some(p=>p.revisar)?`<div class="aviso" onclick="mesPresu='${((D.presu||[]).filter(p=>p.revisar).map(p=>p.mes).sort().pop())}';ir('mes')">Llegaron facturas de servicios con algo para revisar en la pestaña Mes. Tocá acá.</div>`:''}
@@ -340,8 +354,9 @@ function vCompras(){
   let h = '';
   if (rev.length) h += `<div class="sec-tit">Para revisar: ¿en cuotas? ¿de quién es?</div><div class="card">${rev.map(c=>itemHTML(c, c.primer_mes)).join('')}</div>`;
   meses.forEach(m => {
-    const l = delMes(m, c=>!c.revisar && (!esCuota(c) || (c.primer_mes===m && !viejo(c)))).sort((a,b)=>b.fecha.localeCompare(a.fecha));
-    h += `<div class="sec-tit">Compras del resumen de ${mesNom(m)}</div><div class="card">${l.length?l.map(c=>itemHTML(c,m)).join(''):'<div class="muted">Todavía nada.</div>'}</div>`;
+    const l = delMes(m, c=>!c.revisar && (!esCuota(c) || (c.primer_mes===m && !viejo(c))) && esUnPagoVisible(c,m)).sort((a,b)=>b.fecha.localeCompare(a.fecha));
+    const nota = mesLimpio(m) ? `<div class="muted" style="padding-top:6px">Las compras en 1 pago de ${mesNom(m)} las sacaste de la vista. <span class="chip" onclick="limpiarMes('${m}', false)">volver a mostrarlas</span></div>` : '';
+    h += `<div class="sec-tit">Compras del resumen de ${mesNom(m)}</div><div class="card">${l.length?l.map(c=>itemHTML(c,m)).join(''):'<div class="muted">Todavía nada.</div>'}${nota}</div>`;
   });
   const todas = D.compras.filter(c=>esCuota(c) && cuotaEn(c,mA)>0 && (viejo(c) || c.primer_mes<mA)).sort((a,b)=>b.monto_cuota-a.monto_cuota);
   if (todas.length) h += `<div class="sec-tit">Cuotas que ya venías pagando</div><div class="card">${todas.map(c=>itemHTML(c,mA)).join('')}</div>`;
