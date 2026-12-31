@@ -212,11 +212,14 @@ const vigente = c => ultimoMes(c) >= (mesPorPagar() || mesAbierto());   // si ya
 function delMes(m, filtro){
   return D.compras.filter(c => cuotaEn(c,m)>0 && (!filtro || filtro(c)));
 }
+// Dólar tarjeta: los gastos en dólares los pagás en pesos, así que se suman pasados a pesos.
+const dolarTj = () => Number((D.config.dolar_tarjeta||{}).valor) || 0;
+const aPesos = c => c.moneda==='USD' ? dolarTj() : 1;
 function totales(m){
-  const r = {ars:0, usd:0, nos:0, her:0, cuotas:0, unpago:0, cuotasNos:0, cuotasHer:0, porTarjeta:{}};
+  const r = {ars:0, usd:0, nos:0, her:0, cuotas:0, unpago:0, cuotasNos:0, cuotasHer:0, porTarjeta:{}, usdTarjeta:{}};
   delMes(m).forEach(c => {
-    const v = cuotaEn(c,m);
-    if (c.moneda==='USD') { r.usd += v; return; }
+    let v = cuotaEn(c,m);
+    if (c.moneda==='USD') { r.usd += v; r.usdTarjeta[c.tarjeta_id]=(r.usdTarjeta[c.tarjeta_id]||0)+v; if (!dolarTj()) return; v = v*dolarTj(); }
     r.ars += v; r.porTarjeta[c.tarjeta_id] = (r.porTarjeta[c.tarjeta_id]||0)+v;
     if (esFam(c)) r.her += v; else r.nos += v;
     if (esCuota(c)) { r.cuotas += v; if (!esFam(c)) r.cuotasNos += v; else r.cuotasHer += v; } else r.unpago += v;
@@ -293,7 +296,7 @@ function vInicio(){
   const mP = mesPorPagar();
   let cerrado = '';
   if (mP) { const tp=totales(mP), ep=efectivo(mP), pp=ep.unpago.filter(c=>!c.apartado), limpio=mesLimpio(mP);
-    cerrado = `<div class="card"><h2>Resumen de ${mesNom(mP)}: ya cerró</h2><div class="big">${fmt(tp.ars)}</div>
+    cerrado = `<div class="card"><h2>Resumen de ${mesNom(mP)}: ya cerró</h2><div class="big">${fmt(tp.ars)}</div>${tp.usd&&dolarTj()?`<div class="muted">Incluye ${Object.entries(tp.usdTarjeta).map(([k,v])=>`${usd(v)} de la ${(D.tarjetas.find(x=>x.id===k)||{}).nombre||''} ${(D.tarjetas.find(x=>x.id===k)||{}).ultimos4||''}`).join(' y ')}, pasados a pesos con el dólar tarjeta (${fmt2(dolarTj())})</div>`:''}
       <div class="muted">Vence el ${fechaCorta(venceDe(D.tarjetas[0].id,mP))}. ${limpio?'Sacaste de la vista sus compras en 1 pago.':'Cuando pase esa fecha, sus compras dejan de aparecer.'}</div>
       ${limpio?`<div style="margin-top:8px"><span class="chip" onclick="limpiarMes('${mP}', false)">volver a mostrarlas</span></div>`:`<button class="btn sec" onclick="empezarDeCero('${mP}')">Empezar de 0: sacar las compras en 1 pago de ${mesNom(mP)}</button>`}</div>` + (limpio ? '' : cardEfectivo(mP, pp, ep)); }
   return `
@@ -301,8 +304,8 @@ function vInicio(){
   ${(D.presu||[]).some(p=>p.revisar)?`<div class="aviso" onclick="mesPresu='${((D.presu||[]).filter(p=>p.revisar).map(p=>p.mes).sort().pop())}';ir('mes')">Llegaron facturas de servicios con algo para revisar en la pestaña Mes. Tocá acá.</div>`:''}
   ${rev?`<div class="aviso" onclick="ir('compras')">Tenés ${rev} ${rev===1?'compra':'compras'} para revisar (cuotas o de quién es). Tocá acá.</div>`:''}
   <div class="card"><h2>Resumen de ${mesNom(mA)}</h2>
-    <div class="big">${fmt(t.ars)}</div>${t.usd?`<div class="muted">+ ${usd(t.usd)}</div>`:''}
-    ${D.tarjetas.map(tj=>{ const pc=proxCierre(tj.id); return `<div class="row"><span>${tj.nombre} ${tj.ultimos4}<br><span class="muted">vence ${pc?fechaCorta(pc.vence):'-'}</span></span><b>${fmt(t.porTarjeta[tj.id]||0)}</b></div>`;}).join('')}
+    <div class="big">${fmt(t.ars)}</div>${t.usd?`<div class="muted">${dolarTj()?`Incluye ${usd(t.usd)} pasados a pesos con el dólar tarjeta (${fmt2(dolarTj())})`:`+ ${usd(t.usd)} (falta el dólar tarjeta, ponelo en Ajustes)`}</div>`:''}
+    ${D.tarjetas.map(tj=>{ const pc=proxCierre(tj.id); return `<div class="row"><span>${tj.nombre} ${tj.ultimos4}<br><span class="muted">vence ${pc?fechaCorta(pc.vence):'-'}${t.usdTarjeta[tj.id]?` · incluye ${usd(t.usdTarjeta[tj.id])}`:''}</span></span><b>${fmt(t.porTarjeta[tj.id]||0)}</b></div>`;}).join('')}
     <div class="row"><span class="muted">En cuotas</span><span>${fmt(t.cuotas)}</span></div>
     <div class="row"><span class="muted">En 1 pago</span><span>${fmt(t.unpago)}</span></div>
     ${t.her?`<div class="row"><span class="muted">De eso, de tu familia</span><span style="color:var(--her)">${fmt(t.her)}</span></div>`:''}
@@ -327,7 +330,7 @@ function itemHTML(c, m){
   const cuotaTxt = !esCuota(c) ? '' : c.plan_previo ? `<span class="chip">${(()=>{const q=restantes(c)-Math.max(0,difMes(c.primer_mes,m));return q===1?'última cuota':'quedan '+q+' cuotas';})()}</span>` : `<span class="chip">cuota ${nroCuota(c,m)} de ${c.cuotas}</span>`;
   const quien = c.de_quien!=='nico' ? `<span class="chip ${esFam(c)?'her':'meli'}">${esc(nombreDe(c.de_quien))}</span>` : '';
   const rev = c.revisar ? '<span class="chip rev">revisar</span>' : '';
-  const monto = c.moneda==='USD' ? usd(cuotaEn(c,m)||c.monto_cuota) : fmt(cuotaEn(c,m)||c.monto_cuota);
+  const monto = c.moneda==='USD' ? usd(cuotaEn(c,m)||c.monto_cuota) + (dolarTj()?` <span class="muted">≈ ${fmt((cuotaEn(c,m)||c.monto_cuota)*dolarTj())}</span>`:'') : fmt(cuotaEn(c,m)||c.monto_cuota);
   const sus = c.sin_efectivo && vaAlEfectivo(c) ? '<span class="chip">no se separa</span>' : '';
   const tilde = (vaAlEfectivo(c) && !c.sin_efectivo) ? `<div class="tilde ${c.apartado?'on':''}" onclick="event.stopPropagation();tilde('${c.id}')">✓</div>` : '<div style="width:30px"></div>';
   return `<div class="item" onclick="abrirCompra('${c.id}')">${tilde}
@@ -504,6 +507,9 @@ function vAjustes(){
   <div class="card"><h2>Efectivo suelto para ${mesNom(mA)}</h2>
     <div class="muted">Plata que ya guardaste y no marcaste en ninguna compra.</div>
     <div class="row"><span>${fmt(D.config.efectivo_mes===mA?Number(D.config.efectivo_suelto||0):0)}</span><button class="chip" onclick="editarSuelto()">cambiar</button></div></div>
+  <div class="card"><h2>Dólar tarjeta</h2>
+    <div class="muted">Con este valor paso a pesos los gastos en dólares. Se actualiza solo cada día${(D.config.dolar_tarjeta||{}).fuente==='manual'?', salvo que lo cambies a mano (ahora está a mano)':''}.</div>
+    <div class="row"><span>${dolarTj()?fmt2(dolarTj()):'Sin valor'}${(D.config.dolar_tarjeta||{}).fecha?`<br><span class="muted">del ${fechaCorta(D.config.dolar_tarjeta.fecha)}</span>`:''}</span><span><button class="chip" onclick="editarDolar()">cambiar</button>${(D.config.dolar_tarjeta||{}).fuente==='manual'?` <button class="chip" onclick="dolarAuto()">automático</button>`:''}</span></div></div>
   <div class="card"><h2>Cierres y vencimientos</h2>
     ${D.tarjetas.map(t=>{const p=proxCierre(t.id); return `<div class="row"><span>${t.nombre} ${t.ultimos4}<br><span class="muted">cierra ${p?fechaCorta(p.cierre):'-'} · vence ${p?fechaCorta(p.vence):'-'}${p&&p.estimado?' (estimado)':''}</span></span><button class="chip" onclick="editarCierre('${t.id}')">cambiar</button></div>`;}).join('')}
     <div class="muted" style="margin-top:6px">Cuando sale un resumen nuevo, poné la fecha del próximo cierre así las compras caen en el mes correcto.</div></div>
@@ -611,6 +617,18 @@ function pedir(titulo, valor, cb, tipo='number'){
     try{ await cb(v); cerrar(); render(); }catch(e){err(e)} };
 }
 function editarTope(){ pedir('¿Cuánto querés tener como máximo en cuotas por mes?', D.config.tope_mensual, v=>store.config('tope_mensual', v?Number(v):null)); }
+function editarDolar(){ pedir('Dólar tarjeta (pesos por dólar)', dolarTj(), async v=>{ await store.config('dolar_tarjeta', {valor:v, fecha:hoy(), fuente:'manual'}); render(); }); }
+async function dolarAuto(){ try { await store.config('dolar_tarjeta', {...(D.config.dolar_tarjeta||{}), fuente:'auto', fecha:null}); await actualizarDolar(); } catch(e){ err(e) } render(); }
+// Trae el dólar tarjeta del día (oficial + 30%). Si falla, queda el último guardado.
+async function actualizarDolar(){
+  const d = D.config.dolar_tarjeta || {};
+  if (PREVIEW || d.fuente==='manual' || d.fecha===hoy()) return;
+  try {
+    const r = await fetch('https://dolarapi.com/v1/dolares/tarjeta'); if (!r.ok) return;
+    const j = await r.json(); const v = Number(j.venta); if (!(v>0)) return;
+    await store.config('dolar_tarjeta', {valor:v, fecha:hoy(), fuente:'auto'}); render();
+  } catch(e) { console.warn('dólar tarjeta', e); }
+}
 function editarSuelto(){ const mA=mesAbierto(); pedir('Efectivo suelto para '+mesNom(mA), D.config.efectivo_mes===mA?D.config.efectivo_suelto:0, async v=>{ await store.config('efectivo_mes', mA); await store.config('efectivo_suelto', Number(v)||0); }); }
 function editarCierre(tid){
   const p = proxCierre(tid)||{cierre:hoy(),vence:hoy()};
@@ -674,7 +692,7 @@ function cambiarClave(){
 }
 async function salir(){ await sb.auth.signOut(); vLogin(); }
 async function arrancar(){
-  try { await store.load(); render(); }
+  try { await store.load(); render(); actualizarDolar(); }
   catch(e){ console.error(e); vLogin('Entraste, pero no pude leer tus datos. Avisale a Claude.'); }
 }
 (async function(){
