@@ -210,7 +210,8 @@ const diaSig = f => { const d=new Date(f+'T12:00:00'); d.setDate(d.getDate()+1);
 const rangoRes = m => { const t=D.tarjetas[0].id, ant=addMes(m,-1);
   const conocido = D.cierres.some(c=>c.tarjeta_id===t && c.vence.slice(0,7)<=ant);   // el cierre anterior solo si está cargado
   return {desde: conocido ? diaSig(cierreDe(t, ant)) : null, hasta: cierreDe(t, m)}; };
-const rangoTxt = m => { const r=rangoRes(m); return r.desde ? `compras del ${fechaCorta(r.desde)} al ${fechaCorta(r.hasta)}` : `compras hasta el ${fechaCorta(r.hasta)}`; };
+const rangoTxt = m => { const r=rangoRes(m), igual = D.tarjetas.every(t=>cierreDe(t.id,m)===r.hasta);
+  return (r.desde ? `compras del ${fechaCorta(r.desde)} al ${fechaCorta(r.hasta)}` : `compras hasta el ${fechaCorta(r.hasta)}`) + (igual ? '' : ' en la Visa'); };
 function venceDe(tid, m){
   const cs = D.cierres.filter(c=>c.tarjeta_id===tid).sort((a,b)=>a.cierre.localeCompare(b.cierre));
   const c = cs.find(c=>c.vence.slice(0,7)===m); if (c) return c.vence;
