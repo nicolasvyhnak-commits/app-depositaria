@@ -104,13 +104,14 @@ const store = {
   async load(){
     if (PREVIEW) { D = JSON.parse(JSON.stringify(window.TJ_SEED)); return; }
     const q = async t => { const {data,error} = await sb.from(t).select('*'); if (error) throw error; return data; };
-    const [tarjetas,cierres,compras,apartados,devoluciones,config,presu,pagados] = await Promise.all(
-      ['tj_tarjetas','tj_cierres','tj_compras','tj_apartados','tj_devoluciones','tj_config','tj_presu','tj_pagados'].map(q));
+    const [tarjetas,cierres,compras,apartados,devoluciones,config,presu,pagados,debitos,rubros] = await Promise.all(
+      ['tj_tarjetas','tj_cierres','tj_compras','tj_apartados','tj_devoluciones','tj_config','tj_presu','tj_pagados','tj_debitos','tj_rubros'].map(q));
+    debitos.forEach(d => { d.monto = Number(d.monto); });
     presu.forEach(p => { p.monto = Number(p.monto); });
     const cfg = {}; config.forEach(r => cfg[r.clave] = r.valor);
     compras.forEach(c => { c.monto_cuota = Number(c.monto_cuota); });
     devoluciones.forEach(c => { c.monto = Number(c.monto); });
-    D = {tarjetas, cierres, compras, apartados, devoluciones, config: cfg, presu, pagados};
+    D = {tarjetas, cierres, compras, apartados, devoluciones, config: cfg, presu, pagados, debitos, rubros};
   },
   async guardarCompra(c){
     if (PREVIEW) { const i=D.compras.findIndex(x=>x.id===c.id); if(i>=0) D.compras[i]=c; else { c.id=c.id||crypto.randomUUID(); D.compras.push(c); } return; }
@@ -158,6 +159,13 @@ const store = {
     if (PREVIEW) return;
     const r = valor ? await sb.from('tj_pagados').upsert({mes, concepto}) : await sb.from('tj_pagados').delete().eq('mes',mes).eq('concepto',concepto);
     if (r.error) throw r.error;
+  },
+  async rubro(tabla, id, rubro, patron){   // pestaña Gastos: guarda la categoría de un gasto y se acuerda del comercio
+    const l = tabla==='tj_debitos' ? D.debitos : D.compras; const x = l.find(r=>r.id===id); if (x) x.rubro = rubro;
+    D.rubros = (D.rubros||[]).filter(r=>r.patron!==patron); if (patron) D.rubros.push({patron, rubro});
+    if (PREVIEW) return;
+    let r = await sb.from(tabla).update({rubro}).eq('id', id); if (r.error) throw r.error;
+    if (patron) { r = await sb.from('tj_rubros').upsert({patron, rubro}); if (r.error) throw r.error; }
   },
   async presu(fila){   // fila con monto null = borrar
     D.presu = (D.presu||[]).filter(p=>!(p.mes===fila.mes && p.concepto===fila.concepto));
@@ -253,15 +261,62 @@ let vista = 'inicio', mesSel = null;
 function render(){
   if (!D) return;
   const mA = mesAbierto();
-  const vistas = {inicio:vInicio, compras:vCompras, cuotas:vCuotas, familia:vFamilia, mes:vMes, ajustes:vAjustes};
+  const vistas = {inicio:vInicio, compras:vCompras, cuotas:vCuotas, familia:vFamilia, mes:vMes, gastos:vGastos, ajustes:vAjustes};
   $('#app').innerHTML = `
     <header><h1>Mis tarjetas</h1><div class="sub">Resumen abierto: ${mesNom(mA)} · cierra el ${fechaCorta((proxCierre(D.tarjetas[0].id)||{cierre:hoy()}).cierre)}</div></header>
     <main>${PREVIEW?'<div class="aviso">Vista previa con tus datos al 28/12. Podés tocar todo, pero los cambios no se guardan.</div>':''}${vistas[vista]()}</main>
     <button class="fab" onclick="abrirCompra()">+ Cargar compra</button>
-    <nav>${[['inicio','🏠','Inicio'],['compras','🧾','Compras'],['cuotas','📅','Cuotas'],['mes','📊','Mes'],['familia','👨‍👩‍👧','Familia'],['ajustes','⚙️','Ajustes']]
+    <nav>${[['inicio','🏠','Inicio'],['compras','🧾','Compras'],['cuotas','📅','Cuotas'],['mes','📊','Mes'],['gastos','🛒','Gastos'],['familia','👨‍👩‍👧','Familia'],['ajustes','⚙️','Ajustes']]
       .map(([k,i,t])=>`<button class="${vista===k?'on':''}" onclick="ir('${k}')"><b>${i}</b>${t}</button>`).join('')}</nav>`;
 }
 function ir(v){ vista=v; mesSel=null; render(); window.scrollTo(0,0); }
+
+// ===== Gastos por categoría: débito + tarjetas, por fecha de compra =====
+const RUBROS = [['comida','🍽️','Comida'],['viajes','🚕','Viajes'],['otros','📦','Otros'],['revisar','❓','A revisar']];
+let gastosMes = null;
+const normCom = s => (s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/^\s*(merpago|mercadopago|mp|dlo|payu|ebanx)\s*\*\s*/,'').replace(/\(.*?\)/g,' ').replace(/[^a-z0-9 ]/g,' ').replace(/\s+/g,' ').trim();
+function rubroDe(x){
+  if (x.rubro) return x.rubro;
+  const n = ' '+normCom(x.comercio)+' '; let mejor = null;
+  (D.rubros||[]).forEach(r => { if (n.includes(' '+r.patron+' ') && (!mejor || r.patron.length > mejor.patron.length)) mejor = r; });
+  return mejor ? mejor.rubro : 'revisar';
+}
+function gastosDe(m){
+  const deb = (D.debitos||[]).filter(d=>d.fecha.slice(0,7)===m && d.monto>0).map(d=>({tabla:'tj_debitos', id:d.id, fecha:d.fecha, comercio:d.comercio, monto:d.monto, rubro:d.rubro, origen:'Débito'}));
+  const tar = D.compras.filter(c=>c.fecha && c.fecha.slice(0,7)===m && !esFam(c) && c.monto_cuota>0).map(c=>{ const tj=D.tarjetas.find(t=>t.id===c.tarjeta_id)||{nombre:'',ultimos4:''};
+    return {tabla:'tj_compras', id:c.id, fecha:c.fecha, comercio:c.comercio, monto:c.monto_cuota*c.cuotas*aPesos(c), usd:c.moneda==='USD'?c.monto_cuota*c.cuotas:0, rubro:c.rubro, origen:`${tj.nombre.replace(/^BBVA /,'')} ${tj.ultimos4}`+(c.cuotas>1?` · ${c.cuotas} cuotas`:'')}; });
+  return deb.concat(tar).map(g=>({...g, r:rubroDe(g)})).sort((a,b)=>b.fecha.localeCompare(a.fecha));
+}
+function gastoHTML(g, botones){
+  return `<div class="item" ${botones?'':`onclick="elegirRubro('${g.tabla}','${g.id}')"`}><div style="flex:1"><div>${esc(g.comercio)}</div><div class="muted">${fechaCorta(g.fecha)} · ${esc(g.origen)}</div>
+    ${botones?`<div style="margin-top:6px">${RUBROS.slice(0,3).map(([k,i,t])=>`<span class="chip" style="font-size:13px;padding:5px 10px;margin:0 6px 0 0" onclick="ponerRubro('${g.tabla}','${g.id}','${k}')">${i} ${t}</span>`).join('')}</div>`:''}</div>
+    <div style="text-align:right"><b>${fmt(g.monto)}</b>${g.usd?`<div class="muted">${usd(g.usd)}</div>`:''}</div></div>`;
+}
+function vGastos(){
+  const m = gastosMes || hoy().slice(0,7), l = gastosDe(m);
+  const tot = l.reduce((s,g)=>s+g.monto,0), por = {}; l.forEach(g=>por[g.r]=(por[g.r]||0)+g.monto);
+  const rev = l.filter(g=>g.r==='revisar');
+  let h = `<div class="card"><div class="row"><button class="chip" onclick="gastosMes='${addMes(m,-1)}';render()">‹ ${mesNom(addMes(m,-1))}</button><h2 style="margin:0">Gastos de ${mesNom(m)}</h2><button class="chip" onclick="gastosMes='${addMes(m,1)}';render()">${mesNom(addMes(m,1))} ›</button></div>
+    <div class="big">${fmt(tot)}</div>
+    ${RUBROS.filter(([k])=>por[k]).map(([k,i,t])=>`<div class="row"><span>${i} ${t}</span><b class="${k==='revisar'?'rojo':''}">${fmt(por[k])}</b></div><div class="bar"><div style="width:${tot?por[k]/tot*100:0}%"></div></div>`).join('') || '<div class="muted">Todavía no hay gastos este mes.</div>'}
+    <div class="muted" style="padding-top:8px">Junta lo que pagás con débito y con tus tarjetas, por fecha de compra. Las compras en cuotas van con el total. Lo de tu familia no entra. Esto no cambia los totales de las tarjetas ni la pestaña Mes.</div></div>`;
+  if (rev.length) h += `<div class="sec-tit">A revisar: ¿dónde va cada una?</div><div class="card">${rev.map(g=>gastoHTML(g,true)).join('')}<div class="muted" style="padding-top:8px">Cuando elegís, me acuerdo de ese comercio para la próxima.</div></div>`;
+  RUBROS.slice(0,3).forEach(([k,i,t]) => { const x=l.filter(g=>g.r===k); if (x.length) h += `<div class="sec-tit">${i} ${t}</div><div class="card">${x.map(g=>gastoHTML(g,false)).join('')}</div>`; });
+  return h;
+}
+function elegirRubro(tabla, id){
+  const x = (tabla==='tj_debitos'?D.debitos:D.compras).find(r=>r.id===id); if (!x) return;
+  const d=document.createElement('div'); d.id='sheet';
+  d.innerHTML=`<div class="sheet-bg" onclick="if(event.target===this)cerrar()"><div class="sheet"><h3>¿Dónde va ${esc(x.comercio)}?</h3>
+    ${RUBROS.slice(0,3).map(([k,i,t])=>`<button class="btn ${rubroDe(x)===k?'':'sec'}" onclick="cerrar();ponerRubro('${tabla}','${id}','${k}')">${i} ${t}</button>`).join('')}<button class="btn sec" onclick="cerrar()">Cancelar</button></div></div>`;
+  cerrar(); document.body.appendChild(d);
+}
+async function ponerRubro(tabla, id, rubro){
+  const x = (tabla==='tj_debitos'?D.debitos:D.compras).find(r=>r.id===id); if (!x) return;
+  const patron = normCom(x.comercio);
+  try { await store.rubro(tabla, id, rubro, patron.length>=3 ? patron : null); } catch(e){ return err(e); }
+  render(); toast(`Listo, ${x.comercio} va a ${RUBROS.find(r=>r[0]===rubro)[2]}`);
+}
 
 // "Empezar de 0": meses cuyas compras en 1 pago ya no querés ver. No borra nada: siguen sumando en totales, Mes, planilla y familia.
 const mesesLimpios = () => D.config.meses_limpios || [];
