@@ -104,14 +104,15 @@ const store = {
   async load(){
     if (PREVIEW) { D = JSON.parse(JSON.stringify(window.TJ_SEED)); return; }
     const q = async t => { const {data,error} = await sb.from(t).select('*'); if (error) throw error; return data; };
-    const [tarjetas,cierres,compras,apartados,devoluciones,config,presu,pagados,debitos,rubros] = await Promise.all(
-      ['tj_tarjetas','tj_cierres','tj_compras','tj_apartados','tj_devoluciones','tj_config','tj_presu','tj_pagados','tj_debitos','tj_rubros'].map(q));
+    const [tarjetas,cierres,compras,apartados,devoluciones,config,presu,pagados,debitos,rubros,ahorros,inversiones] = await Promise.all(
+      ['tj_tarjetas','tj_cierres','tj_compras','tj_apartados','tj_devoluciones','tj_config','tj_presu','tj_pagados','tj_debitos','tj_rubros','tj_ahorros','tj_inversiones'].map(q));
+    ahorros.forEach(a => { a.monto = Number(a.monto); });
     debitos.forEach(d => { d.monto = Number(d.monto); });
     presu.forEach(p => { p.monto = Number(p.monto); });
     const cfg = {}; config.forEach(r => cfg[r.clave] = r.valor);
     compras.forEach(c => { c.monto_cuota = Number(c.monto_cuota); });
     devoluciones.forEach(c => { c.monto = Number(c.monto); });
-    D = {tarjetas, cierres, compras, apartados, devoluciones, config: cfg, presu, pagados, debitos, rubros};
+    D = {tarjetas, cierres, compras, apartados, devoluciones, config: cfg, presu, pagados, debitos, rubros, ahorros, inversion: inversiones[0]||null};
   },
   async guardarCompra(c){
     if (PREVIEW) { const i=D.compras.findIndex(x=>x.id===c.id); if(i>=0) D.compras[i]=c; else { c.id=c.id||crypto.randomUUID(); D.compras.push(c); } return; }
@@ -137,6 +138,18 @@ const store = {
     if (PREVIEW) return;
     const r = valor ? await sb.from('tj_apartados').upsert({mes, clave:'cuotas'}) : await sb.from('tj_apartados').delete().eq('mes',mes).eq('clave','cuotas');
     if (r.error) throw r.error;
+  },
+  async ahorro(fila, borrar){   // ahorro cargado a mano
+    D.ahorros = (D.ahorros||[]).filter(a=>a.id!==fila.id);
+    if (!borrar) D.ahorros.push(fila);
+    if (PREVIEW) return;
+    const r = borrar ? await sb.from('tj_ahorros').delete().eq('id', fila.id) : await sb.from('tj_ahorros').upsert(fila);
+    if (r.error) throw r.error;
+  },
+  async inversion(){   // vuelve a leer la foto de PPI
+    if (PREVIEW) return;
+    const {data, error} = await sb.from('tj_inversiones').select('*'); if (error) throw error;
+    D.inversion = data[0] || null;
   },
   async config(clave, valor){
     D.config[clave] = valor;
@@ -275,15 +288,93 @@ let vista = 'inicio', mesSel = null;
 function render(){
   if (!D) return;
   const mA = mesAbierto();
-  const vistas = {inicio:vInicio, compras:vCompras, cuotas:vCuotas, familia:vFamilia, mes:vMes, gastos:vGastos, ajustes:vAjustes};
+  const vistas = {inicio:vInicio, compras:vCompras, cuotas:vCuotas, familia:vFamilia, mes:vMes, gastos:vGastos, ahorros:vAhorros, ajustes:vAjustes};
   $('#app').innerHTML = `
-    <header><h1>Mis tarjetas</h1><div class="sub">Lo que comprás hoy se paga en ${mesNom(mA)} · la Visa cierra el ${fechaCorta((proxCierre(D.tarjetas[0].id)||{cierre:hoy()}).cierre)}</div></header>
+    <header><button onclick="ir('ajustes')" aria-label="Ajustes" style="float:right;background:none;border:0;color:#fff;font-size:20px;cursor:pointer;padding:0 0 0 10px">⚙️</button><h1>Mis tarjetas</h1><div class="sub">Lo que comprás hoy se paga en ${mesNom(mA)} · la Visa cierra el ${fechaCorta((proxCierre(D.tarjetas[0].id)||{cierre:hoy()}).cierre)}</div></header>
     <main>${PREVIEW?'<div class="aviso">Vista previa con tus datos al 28/12. Podés tocar todo, pero los cambios no se guardan.</div>':''}${vistas[vista]()}</main>
     <button class="fab" onclick="abrirCompra()">+ Cargar compra</button>
-    <nav>${[['inicio','🏠','Inicio'],['compras','🧾','Compras'],['cuotas','📅','Cuotas'],['mes','📊','Mes'],['gastos','🛒','Gastos'],['familia','👨‍👩‍👧','Familia'],['ajustes','⚙️','Ajustes']]
+    <nav>${[['inicio','🏠','Inicio'],['compras','🧾','Compras'],['cuotas','📅','Cuotas'],['mes','📊','Mes'],['gastos','🛒','Gastos'],['ahorros','💰','Ahorros'],['familia','👨‍👩‍👧','Familia']]
       .map(([k,i,t])=>`<button class="${vista===k?'on':''}" onclick="ir('${k}')"><b>${i}</b>${t}</button>`).join('')}</nav>`;
 }
-function ir(v){ vista=v; mesSel=null; render(); window.scrollTo(0,0); }
+function ir(v){ vista=v; mesSel=null; render(); window.scrollTo(0,0); if (v==='ahorros') refrescarPPI(); }
+
+// ===== Ahorros: lo invertido en PPI (foto que deja la app Mi Cartera) + lo que cargás a mano =====
+const dolarMep = () => Number((D.config.dolar_mep||{}).valor) || 0;
+let ppiEstado = '';
+async function refrescarPPI(){
+  if (PREVIEW || ppiEstado==='cargando') return;
+  ppiEstado='cargando'; render();
+  try {
+    const r = await fetch('https://cartera-ppi.onrender.com/api/publicar-ahorros', {method:'POST'});
+    const j = await r.json().catch(()=>({}));
+    await store.inversion();
+    ppiEstado = (j.resultado==='ok' || j.resultado==='reciente') ? '' : 'sin_datos';
+  } catch(e) { console.warn('PPI', e); ppiEstado='error'; }
+  if (vista==='ahorros') render();
+}
+async function actualizarMep(){
+  const d = D.config.dolar_mep || {};
+  if (PREVIEW || d.fuente==='manual' || d.fecha===hoy()) return;
+  try {
+    const r = await fetch('https://dolarapi.com/v1/dolares/bolsa'); if (!r.ok) return;
+    const v = Number((await r.json()).venta); if (!(v>0)) return;
+    await store.config('dolar_mep', {valor:v, fecha:hoy(), fuente:'auto'}); render();
+  } catch(e) { console.warn('dólar MEP', e); }
+}
+const enPesos = (monto, moneda) => moneda==='USD' ? monto*dolarMep() : monto;
+function resumenAhorros(){
+  const inv = (D.inversion && D.inversion.datos) || {items:[], efectivo:[]};
+  const its = (inv.items||[]).map(i=>({...i, ars: enPesos(Number(i.monto)||0, i.moneda)}));
+  const efe = (inv.efectivo||[]).map(e=>({...e, ars: enPesos(Number(e.monto)||0, e.moneda)}));
+  const man = (D.ahorros||[]).map(a=>({...a, ars: enPesos(a.monto, a.moneda)}));
+  const tPPI = its.reduce((s,i)=>s+i.ars,0) + efe.reduce((s,e)=>s+e.ars,0), tMan = man.reduce((s,a)=>s+a.ars,0);
+  return {its, efe, man, tPPI, tMan, total: tPPI+tMan};
+}
+function vAhorros(){
+  const r = resumenAhorros(), mep = dolarMep(), dm = D.config.dolar_mep || {};
+  const fotoF = D.inversion ? new Date(D.inversion.actualizado) : null;
+  const montoTxt = (monto, moneda, ars) => moneda==='USD' ? `${usd(monto)}${mep?`<div class="muted">≈ ${fmt(ars)}</div>`:''}` : fmt(monto);
+  let h = `<div class="card"><h2>Todo lo que tenés</h2><div class="big">${fmt(r.total)}</div>
+    ${mep?`<div class="muted">≈ ${usd(r.total/mep)} al dólar MEP de ${fmt2(mep)}${dm.fecha?' del '+fechaCorta(dm.fecha):''}</div>`:'<div class="muted">Falta el dólar MEP: ponelo en Ajustes.</div>'}
+    <div class="row"><span>Invertido en PPI</span><b>${fmt(r.tPPI)}</b></div>
+    <div class="row"><span>Ahorro que cargás vos</span><b>${fmt(r.tMan)}</b></div></div>`;
+  h += `<div class="sec-tit">Invertido en PPI${fotoF?` · al ${fotoF.toLocaleDateString('es-AR',{day:'2-digit',month:'2-digit'})} ${fotoF.toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit',hour12:false})}`:''}</div><div class="card">`;
+  if (ppiEstado==='cargando') h += `<div class="muted" style="padding-bottom:6px">Actualizando lo de PPI. La primera vez del día puede tardar hasta un minuto.</div>`;
+  if (ppiEstado==='error' || ppiEstado==='sin_datos') h += `<div class="muted" style="padding-bottom:6px">No pude actualizar lo de PPI ahora. Te muestro lo último que llegó.</div>`;
+  if (!r.its.length && !r.efe.length) h += `<div class="muted">Todavía no llegó nada de PPI. Se actualiza cuando abrís esta pestaña o tu app Mi Cartera.</div>`;
+  h += r.its.sort((a,b)=>b.ars-a.ars).map(i=>`<div class="item"><div style="flex:1"><div><b>${esc(i.ticker||'')}</b> ${esc(i.desc||'')}</div><div class="muted">${esc(i.grupo||'')}${i.cantidad?` · ${Number(i.cantidad).toLocaleString('es-AR')} unidades`:''}${r.total?` · ${(i.ars/r.total*100).toLocaleString('es-AR',{maximumFractionDigits:0})}% del total`:''}</div></div><div style="text-align:right"><b>${montoTxt(Number(i.monto)||0, i.moneda, i.ars)}</b></div></div>`).join('');
+  h += r.efe.map(e=>`<div class="item"><div style="flex:1">Efectivo sin invertir en PPI<div class="muted">${e.moneda==='USD'?'en dólares':'en pesos'}</div></div><div style="text-align:right"><b>${montoTxt(Number(e.monto)||0, e.moneda, e.ars)}</b></div></div>`).join('');
+  h += `</div><div class="sec-tit">Ahorro que cargás vos</div><div class="card">`;
+  h += r.man.length ? r.man.sort((a,b)=>b.ars-a.ars).map(a=>`<div class="item" onclick="abrirAhorro('${a.id}')"><div style="flex:1">${esc(a.nombre)}<div class="muted">${a.lugar?esc(a.lugar)+' · ':''}actualizado el ${fechaCorta(a.actualizado)}</div></div><div style="text-align:right"><b>${montoTxt(a.monto, a.moneda, a.ars)}</b></div></div>`).join('')
+    : `<div class="muted">Acá podés anotar plata que tengas guardada en otro lado, en pesos o en dólares.</div>`;
+  h += `<button class="btn sec" onclick="abrirAhorro()">+ Agregar ahorro</button></div>`;
+  return h;
+}
+let formAh = null;
+function abrirAhorro(id){
+  const a = id ? (D.ahorros||[]).find(x=>x.id===id) : null;
+  formAh = a ? {...a} : {id:(crypto.randomUUID?crypto.randomUUID():String(Date.now())), nombre:'', lugar:'', monto:0, moneda:'ARS'};
+  const d=document.createElement('div'); d.id='sheet';
+  d.innerHTML=`<div class="sheet-bg" onclick="if(event.target===this)cerrar()"><div class="sheet"><h3>${a?'Cambiar ahorro':'Agregar ahorro'}</h3>
+    <label>Qué es</label><input id="a-n" placeholder="Ej: Dólares guardados" value="${esc(formAh.nombre)}">
+    <label>Dónde está (opcional)</label><input id="a-l" placeholder="Ej: casa, Mercado Pago, plazo fijo" value="${esc(formAh.lugar||'')}">
+    <label>Monto</label><input id="a-m" type="text" inputmode="decimal" placeholder="0,00" value="${a?aTexto(formAh.monto):''}">
+    <label>Moneda</label><div class="seg" id="a-mon">${['ARS','USD'].map(m=>`<button class="${formAh.moneda===m?'on':''}" onclick="formAh.moneda='${m}';[...this.parentNode.children].forEach(b=>b.classList.toggle('on',b===this))">${m==='ARS'?'Pesos':'Dólares'}</button>`).join('')}</div>
+    <button class="btn" id="a-ok">Guardar</button>${a?`<button class="btn sec" onclick="borrarAhorro('${a.id}')">Borrar</button>`:''}<button class="btn sec" onclick="cerrar()">Cancelar</button></div></div>`;
+  cerrar(); document.body.appendChild(d);
+  $('#a-ok').onclick = async ()=>{
+    const n=$('#a-n').value.trim(), m=num($('#a-m').value);
+    if (!n) return toast('Poné qué es, por ejemplo "Dólares guardados"');
+    if (isNaN(m)) return toast('Revisá el número: por ejemplo 150.000,50');
+    const fila = {id:formAh.id, nombre:n, lugar:$('#a-l').value.trim()||null, monto:m, moneda:formAh.moneda, actualizado:hoy()};
+    try { await store.ahorro(fila); } catch(e){ return err(e); }
+    cerrar(); render(); toast('Guardado');
+  };
+}
+function borrarAhorro(id){
+  const a=(D.ahorros||[]).find(x=>x.id===id); if(!a) return;
+  preguntar(`¿Borro "${esc(a.nombre)}" de tus ahorros?`, async()=>{ try{ await store.ahorro(a, true); }catch(e){ return err(e); } render(); toast('Borrado'); }, 'Sí, borrar');
+}
 
 // ===== Gastos por categoría: débito + tarjetas, por fecha de compra =====
 const RUBROS = [['comida','🍽️','Comida'],['viajes','🚕','Viajes'],['otros','📦','Otros'],['revisar','❓','A revisar']];
@@ -580,6 +671,9 @@ function vAjustes(){
   <div class="card"><h2>Dólar tarjeta</h2>
     <div class="muted">Con este valor paso a pesos los gastos en dólares. Se actualiza solo cada día${(D.config.dolar_tarjeta||{}).fuente==='manual'?', salvo que lo cambies a mano (ahora está a mano)':''}.</div>
     <div class="row"><span>${dolarTj()?fmt2(dolarTj()):'Sin valor'}${(D.config.dolar_tarjeta||{}).fecha?`<br><span class="muted">del ${fechaCorta(D.config.dolar_tarjeta.fecha)}</span>`:''}</span><span><button class="chip" onclick="editarDolar()">cambiar</button>${(D.config.dolar_tarjeta||{}).fuente==='manual'?` <button class="chip" onclick="dolarAuto()">automático</button>`:''}</span></div></div>
+  <div class="card"><h2>Dólar MEP</h2>
+    <div class="muted">Con este valor paso tus ahorros a dólares, y a pesos lo que tengas en dólares. Se actualiza solo cada día${(D.config.dolar_mep||{}).fuente==='manual'?', salvo que lo cambies a mano (ahora está a mano)':''}.</div>
+    <div class="row"><span>${dolarMep()?fmt2(dolarMep()):'Sin valor'}${(D.config.dolar_mep||{}).fecha?`<br><span class="muted">del ${fechaCorta(D.config.dolar_mep.fecha)}</span>`:''}</span><span><button class="chip" onclick="editarMep()">cambiar</button>${(D.config.dolar_mep||{}).fuente==='manual'?` <button class="chip" onclick="mepAuto()">automático</button>`:''}</span></div></div>
   <div class="card"><h2>Cierres y vencimientos</h2>
     ${D.tarjetas.map(t=>{const p=proxCierre(t.id); return `<div class="row"><span>${t.nombre} ${t.ultimos4}<br><span class="muted">cierra ${p?fechaCorta(p.cierre):'-'} · vence ${p?fechaCorta(p.vence):'-'}${p&&p.estimado?' (estimado)':''}</span></span><button class="chip" onclick="editarCierre('${t.id}')">cambiar</button></div>`;}).join('')}
     <div class="muted" style="margin-top:6px">Cuando sale un resumen nuevo, poné la fecha del próximo cierre así las compras caen en el mes correcto.</div></div>
@@ -687,6 +781,8 @@ function pedir(titulo, valor, cb, tipo='number'){
     try{ await cb(v); cerrar(); render(); }catch(e){err(e)} };
 }
 function editarTope(){ pedir('¿Cuánto querés tener como máximo en cuotas por mes?', D.config.tope_mensual, v=>store.config('tope_mensual', v?Number(v):null)); }
+function editarMep(){ pedir('Dólar MEP (pesos por dólar)', dolarMep(), async v=>{ await store.config('dolar_mep', {valor:v, fecha:hoy(), fuente:'manual'}); render(); }); }
+async function mepAuto(){ try { await store.config('dolar_mep', {...(D.config.dolar_mep||{}), fuente:'auto', fecha:null}); await actualizarMep(); } catch(e){ err(e) } render(); }
 function editarDolar(){ pedir('Dólar tarjeta (pesos por dólar)', dolarTj(), async v=>{ await store.config('dolar_tarjeta', {valor:v, fecha:hoy(), fuente:'manual'}); render(); }); }
 async function dolarAuto(){ try { await store.config('dolar_tarjeta', {...(D.config.dolar_tarjeta||{}), fuente:'auto', fecha:null}); await actualizarDolar(); } catch(e){ err(e) } render(); }
 // Trae el dólar tarjeta del día (oficial + 30%). Si falla, queda el último guardado.
@@ -762,7 +858,7 @@ function cambiarClave(){
 }
 async function salir(){ await sb.auth.signOut(); vLogin(); }
 async function arrancar(){
-  try { await store.load(); render(); actualizarDolar(); }
+  try { await store.load(); render(); actualizarDolar(); actualizarMep(); }
   catch(e){ console.error(e); vLogin('Entraste, pero no pude leer tus datos. Avisale a Claude.'); }
 }
 (async function(){
