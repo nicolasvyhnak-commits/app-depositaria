@@ -297,8 +297,8 @@ function rubroDe(x){
 }
 function gastosDe(m){
   const deb = (D.debitos||[]).filter(d=>d.fecha.slice(0,7)===m && d.monto>0).map(d=>({tabla:'tj_debitos', id:d.id, fecha:d.fecha, comercio:d.comercio, monto:d.monto, rubro:d.rubro, origen:'Débito'}));
-  const tar = D.compras.filter(c=>c.fecha && c.fecha.slice(0,7)===m && !esFam(c) && c.monto_cuota>0).map(c=>{ const tj=D.tarjetas.find(t=>t.id===c.tarjeta_id)||{nombre:'',ultimos4:''};
-    return {tabla:'tj_compras', id:c.id, fecha:c.fecha, comercio:c.comercio, monto:c.monto_cuota*c.cuotas*aPesos(c), usd:c.moneda==='USD'?c.monto_cuota*c.cuotas:0, rubro:c.rubro, origen:`${tj.nombre.replace(/^BBVA /,'')} ${tj.ultimos4}`+(c.cuotas>1?` · ${c.cuotas} cuotas`:'')}; });
+  const tar = D.compras.filter(c=>c.fecha && c.fecha.slice(0,7)===m && !esFam(c) && !esCuota(c) && c.monto_cuota>0).map(c=>{ const tj=D.tarjetas.find(t=>t.id===c.tarjeta_id)||{nombre:'',ultimos4:''};
+    return {tabla:'tj_compras', id:c.id, fecha:c.fecha, comercio:c.comercio, monto:c.monto_cuota*c.cuotas*aPesos(c), usd:c.moneda==='USD'?c.monto_cuota*c.cuotas:0, rubro:c.rubro, origen:`${tj.nombre.replace(/^BBVA /,'')} ${tj.ultimos4}`}; });
   return deb.concat(tar).map(g=>({...g, r:rubroDe(g)})).sort((a,b)=>b.fecha.localeCompare(a.fecha));
 }
 function gastoHTML(g, botones){
@@ -313,7 +313,7 @@ function vGastos(){
   let h = `<div class="card"><div class="row"><button class="chip" onclick="gastosMes='${addMes(m,-1)}';render()">‹ ${mesNom(addMes(m,-1))}</button><h2 style="margin:0">Gastos de ${mesNom(m)}</h2><button class="chip" onclick="gastosMes='${addMes(m,1)}';render()">${mesNom(addMes(m,1))} ›</button></div>
     <div class="big">${fmt(tot)}</div>
     ${RUBROS.filter(([k])=>por[k]).map(([k,i,t])=>`<div class="row"><span>${i} ${t}</span><b class="${k==='revisar'?'rojo':''}">${fmt(por[k])}</b></div><div class="bar"><div style="width:${tot?por[k]/tot*100:0}%"></div></div>`).join('') || '<div class="muted">Todavía no hay gastos este mes.</div>'}
-    <div class="muted" style="padding-top:8px">Junta lo que pagás con débito y con tus tarjetas, por fecha de compra. Las compras en cuotas van con el total. Lo de tu familia no entra. Esto no cambia los totales de las tarjetas ni la pestaña Mes.</div></div>`;
+    <div class="muted" style="padding-top:8px">Junta lo que pagás con débito y las compras en 1 pago de tus tarjetas, por fecha de compra. Las compras en cuotas y lo de tu familia no entran. Esto no cambia los totales de las tarjetas ni la pestaña Mes.</div></div>`;
   if (rev.length) h += `<div class="sec-tit">A revisar: ¿dónde va cada una?</div><div class="card">${rev.map(g=>gastoHTML(g,true)).join('')}<div class="muted" style="padding-top:8px">Cuando elegís, me acuerdo de ese comercio para la próxima.</div></div>`;
   RUBROS.slice(0,3).forEach(([k,i,t]) => { const x=l.filter(g=>g.r===k); if (x.length) h += `<div class="sec-tit">${i} ${t}</div><div class="card">${x.map(g=>gastoHTML(g,false)).join('')}</div>`; });
   return h;
