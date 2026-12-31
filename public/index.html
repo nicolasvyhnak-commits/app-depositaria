@@ -396,7 +396,7 @@ function cardEfectivo(mA, pend, e){
 function itemHTML(c, m){
   const tj = D.tarjetas.find(t=>t.id===c.tarjeta_id) || {nombre:'?',ultimos4:''};
   m = m || mesAbierto();
-  const cuotaTxt = !esCuota(c) ? '' : c.plan_previo ? `<span class="chip">${(()=>{const q=restantes(c)-Math.max(0,difMes(c.primer_mes,m));return q===1?'última cuota':'quedan '+q+' cuotas';})()}</span>` : (faltan(c,m)===1 ? `<span class="chip">última cuota (${c.cuotas} de ${c.cuotas})</span>` : `<span class="chip">cuota ${nroCuota(c,m)} de ${c.cuotas}</span>`);
+  const cuotaTxt = !esCuota(c) ? '' : c.plan_previo ? `<span class="chip">${(()=>{const q=restantes(c)-Math.max(0,difMes(c.primer_mes,m));return q===1?'última cuota, se paga en '+mesNom(m):'quedan '+q+' cuotas';})()}</span>` : (faltan(c,m)===1 ? `<span class="chip">última cuota (${c.cuotas} de ${c.cuotas}), se paga en ${mesNom(m)}</span>` : `<span class="chip">cuota ${nroCuota(c,m)} de ${c.cuotas}</span>`);
   const quien = c.de_quien!=='nico' ? `<span class="chip ${esFam(c)?'her':'meli'}">${esc(nombreDe(c.de_quien))}</span>` : '';
   const rev = c.revisar ? '<span class="chip rev">revisar</span>' : '';
   const monto = c.moneda==='USD' ? usd(cuotaEn(c,m)||c.monto_cuota) + (dolarTj()?` <span class="muted">≈ ${fmt((cuotaEn(c,m)||c.monto_cuota)*dolarTj())}</span>`:'') : fmt(cuotaEn(c,m)||c.monto_cuota);
@@ -432,7 +432,7 @@ function vCompras(){
     h += `<div class="sec-tit">Se pagan en ${mesNom(m)} · ${rangoTxt(m)}</div><div class="card">${l.length?l.map(c=>itemHTML(c,m)).join(''):(nota?'':'<div class="muted">Todavía nada.</div>')}${nota}</div>`;
   });
   const todas = D.compras.filter(c=>esCuota(c) && cuotaEn(c,mA)>0 && (viejo(c) || c.primer_mes<mA)).sort((a,b)=>(faltan(a,mA)-faltan(b,mA)) || (b.monto_cuota-a.monto_cuota));
-  if (todas.length) h += `<div class="sec-tit">Cuotas que venís pagando · primero las que terminan antes</div><div class="card">${todas.map(c=>itemHTML(c,mA)).join('')}</div>`;
+  if (todas.length) h += `<div class="sec-tit">Cuotas que venís pagando · lo que se paga en ${mesNom(mA)}, primero las que terminan antes</div><div class="card">${todas.map(c=>itemHTML(c,mA)).join('')}</div>`;
   if (futuras.length) h += `<div class="sec-tit">Más adelante</div><div class="card">${futuras.map(c=>itemHTML(c,c.primer_mes)).join('')}</div>`;
   return h;
 }
