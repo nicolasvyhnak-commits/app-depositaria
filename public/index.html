@@ -236,7 +236,7 @@ function efectivo(m){
   return {total, apartado, falta: Math.max(0, total - apartado), sobra: Math.max(0, apartado - total), unpago, suelto};
 }
 function deudaDe(pid){
-  const mA = mesAbierto();
+  const mA = mesFamilia();
   const total = D.compras.filter(c=>c.de_quien===pid && c.moneda!=='USD').reduce((s,c)=>s+totalPend(c),0);
   let hastaAhora = 0;
   D.compras.filter(c=>c.de_quien===pid && c.moneda!=='USD').forEach(c=>{ for(let k=0;k<restantes(c);k++){ if (addMes(c.primer_mes,k)<=mA) hastaAhora+=c.monto_cuota; } });
@@ -458,15 +458,17 @@ async function usarTope(t){ try { await store.config('tope_mensual', t); toast('
 
 function verMes(m){ mesSel = m; render(); setTimeout(()=>window.scrollTo(0,document.body.scrollHeight),50); }
 
+// Mes que se le cobra a la familia: el resumen cerrado que falta pagar, o si no hay, el que está abierto.
+const mesFamilia = () => mesPorPagar() || mesAbierto();
 function vFamilia(){
-  const mA = mesAbierto();
+  const mA = mesFamilia();
   return familia().map(p => {
     const d = deudaDe(p.id);
     const comp = D.compras.filter(c=>c.de_quien===p.id).sort((a,b)=>b.fecha.localeCompare(a.fecha));
     const devs = D.devoluciones.filter(x=>(x.de_quien||'hermana')===p.id).sort((a,b)=>b.fecha.localeCompare(a.fecha));
     return `<div class="card"><h2>${esc(p.nombre)} te debe</h2>
       <div class="big" style="color:var(--her)">${fmt(d.debeYa)}</div>
-      <div class="muted">de lo que ya entró en tus resúmenes hasta ${mesNom(mA)}</div>
+      <div class="muted">contando hasta tu resumen de ${mesNom(mA)}</div>
       <div class="row"><span class="muted">Contando las cuotas que vienen</span><span>${fmt(d.debe)}</span></div>
       <div class="row"><span class="muted">Ya te devolvió</span><span>${fmt(d.dev)}</span></div>
       <button class="btn" onclick="abrirDevolucion('${p.id}')">Me pasó plata</button>
