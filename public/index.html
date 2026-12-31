@@ -199,6 +199,18 @@ function proxCierre(tid){
   return {tarjeta_id:tid, cierre:addMonthsDate(ult.cierre,k), vence:addMonthsDate(ult.vence,k), estimado:true};
 }
 // Fecha de vencimiento del resumen del mes m (YYYY-MM) para una tarjeta.
+// Cierre del resumen que se paga en el mes m, y el rango de fechas de compra que entran en él.
+function cierreDe(tid, m){
+  const cs = D.cierres.filter(c=>c.tarjeta_id===tid).sort((a,b)=>a.cierre.localeCompare(b.cierre));
+  const c = cs.find(c=>c.vence.slice(0,7)===m); if (c) return c.cierre;
+  if (!cs.length) return addMes(m,-1)+'-28';
+  const ult = cs[cs.length-1]; return addMonthsDate(ult.cierre, difMes(ult.vence.slice(0,7), m));
+}
+const diaSig = f => { const d=new Date(f+'T12:00:00'); d.setDate(d.getDate()+1); return d.toISOString().slice(0,10); };
+const rangoRes = m => { const t=D.tarjetas[0].id, ant=addMes(m,-1);
+  const conocido = D.cierres.some(c=>c.tarjeta_id===t && c.vence.slice(0,7)<=ant);   // el cierre anterior solo si está cargado
+  return {desde: conocido ? diaSig(cierreDe(t, ant)) : null, hasta: cierreDe(t, m)}; };
+const rangoTxt = m => { const r=rangoRes(m); return r.desde ? `compras del ${fechaCorta(r.desde)} al ${fechaCorta(r.hasta)}` : `compras hasta el ${fechaCorta(r.hasta)}`; };
 function venceDe(tid, m){
   const cs = D.cierres.filter(c=>c.tarjeta_id===tid).sort((a,b)=>a.cierre.localeCompare(b.cierre));
   const c = cs.find(c=>c.vence.slice(0,7)===m); if (c) return c.vence;
@@ -263,7 +275,7 @@ function render(){
   const mA = mesAbierto();
   const vistas = {inicio:vInicio, compras:vCompras, cuotas:vCuotas, familia:vFamilia, mes:vMes, gastos:vGastos, ajustes:vAjustes};
   $('#app').innerHTML = `
-    <header><h1>Mis tarjetas</h1><div class="sub">Resumen abierto: ${mesNom(mA)} · cierra el ${fechaCorta((proxCierre(D.tarjetas[0].id)||{cierre:hoy()}).cierre)}</div></header>
+    <header><h1>Mis tarjetas</h1><div class="sub">Lo que comprás hoy se paga en ${mesNom(mA)} · la Visa cierra el ${fechaCorta((proxCierre(D.tarjetas[0].id)||{cierre:hoy()}).cierre)}</div></header>
     <main>${PREVIEW?'<div class="aviso">Vista previa con tus datos al 28/12. Podés tocar todo, pero los cambios no se guardan.</div>':''}${vistas[vista]()}</main>
     <button class="fab" onclick="abrirCompra()">+ Cargar compra</button>
     <nav>${[['inicio','🏠','Inicio'],['compras','🧾','Compras'],['cuotas','📅','Cuotas'],['mes','📊','Mes'],['gastos','🛒','Gastos'],['familia','👨‍👩‍👧','Familia'],['ajustes','⚙️','Ajustes']]
@@ -324,7 +336,7 @@ const mesLimpio = m => mesesLimpios().includes(m);
 const esUnPagoVisible = (c, m) => !(mesLimpio(m) && !esCuota(c));
 function empezarDeCero(m){
   const e = efectivo(m), n = delMes(m, c=>!esCuota(c)).length;
-  preguntar(`Saco de la vista las ${n} compras en 1 pago del resumen de ${mesNom(m)}. No se borran: siguen sumando en los totales, en Mes, en la planilla y en lo de tu familia.${e.falta>0?` Ojo: todavía te falta apartar ${fmt(e.falta)} para ese resumen.`:''} ¿Sigo?`, ()=>limpiarMes(m, true), 'Sí, empezar de 0');
+  preguntar(`Saco de la vista las ${n} compras en 1 pago del resumen que se paga en ${mesNom(m)}. No se borran: siguen sumando en los totales, en Mes, en la planilla y en lo de tu familia.${e.falta>0?` Ojo: todavía te falta apartar ${fmt(e.falta)} para ese resumen.`:''} ¿Sigo?`, ()=>limpiarMes(m, true), 'Sí, empezar de 0');
 }
 async function limpiarMes(m, valor){
   const l = mesesLimpios().filter(x=>x!==m); if (valor) l.push(m);
@@ -341,7 +353,7 @@ function vInicio(){
     const queda = tope - t.cuotasNos, pct = Math.min(100, t.cuotasNos/tope*100);
     const sig = [1,2].map(k=>{ const m=addMes(mA,k), q=tope-totales(m).cuotasNos; return `<div class="row"><span class="muted">${mesNom(m)}</span><b class="${q<0?'rojo':'verde'}">${q<0?'te pasás '+fmt(-q):'quedan '+fmt(q)}</b></div>`; }).join('');
     gastar = `<div class="big ${queda<0?'rojo':'verde'}">${fmt(queda)}</div>
-      <div class="muted">${queda<0?'te pasaste':'te quedan'} para cuotas en ${mesNom(mA)}, con un tope de ${fmt(tope)}</div>
+      <div class="muted">${queda<0?'te pasaste':'te quedan'} para cuotas que se pagan en ${mesNom(mA)}, con un tope de ${fmt(tope)}</div>
       <div class="bar ${queda<0?'mal':''}"><div style="width:${pct}%"></div></div>
       <div class="muted">Ya tenés ${fmt(t.cuotasNos)} en cuotas (vos y Meli). Lo de tu familia no cuenta.</div>${sig}`;
   } else {
@@ -351,14 +363,14 @@ function vInicio(){
   const mP = mesPorPagar();
   let cerrado = '';
   if (mP) { const tp=totales(mP), ep=efectivo(mP), pp=ep.unpago.filter(c=>!c.apartado), limpio=mesLimpio(mP);
-    cerrado = `<div class="card"><h2>Resumen de ${mesNom(mP)}: ya cerró</h2><div class="big">${fmt(tp.ars)}</div>${tp.usd&&dolarTj()?`<div class="muted">Incluye ${Object.entries(tp.usdTarjeta).map(([k,v])=>`${usd(v)} de la ${(D.tarjetas.find(x=>x.id===k)||{}).nombre||''} ${(D.tarjetas.find(x=>x.id===k)||{}).ultimos4||''}`).join(' y ')}, pasados a pesos con el dólar tarjeta (${fmt2(dolarTj())})</div>`:''}
+    cerrado = `<div class="card"><h2>Resumen que se paga en ${mesNom(mP)}: ya cerró</h2><div class="muted">${rangoTxt(mP)}</div><div class="big">${fmt(tp.ars)}</div>${tp.usd&&dolarTj()?`<div class="muted">Incluye ${Object.entries(tp.usdTarjeta).map(([k,v])=>`${usd(v)} de la ${(D.tarjetas.find(x=>x.id===k)||{}).nombre||''} ${(D.tarjetas.find(x=>x.id===k)||{}).ultimos4||''}`).join(' y ')}, pasados a pesos con el dólar tarjeta (${fmt2(dolarTj())})</div>`:''}
       <div class="muted">Vence el ${fechaCorta(venceDe(D.tarjetas[0].id,mP))}. ${limpio?'Sacaste de la vista sus compras en 1 pago.':'Cuando pase esa fecha, sus compras dejan de aparecer.'}</div>
-      ${limpio?`<div style="margin-top:8px"><span class="chip" onclick="limpiarMes('${mP}', false)">volver a mostrarlas</span></div>`:`<button class="btn sec" onclick="empezarDeCero('${mP}')">Empezar de 0: sacar las compras en 1 pago de ${mesNom(mP)}</button>`}</div>` + (limpio ? '' : cardEfectivo(mP, pp, ep)); }
+      ${limpio?`<div style="margin-top:8px"><span class="chip" onclick="limpiarMes('${mP}', false)">volver a mostrarlas</span></div>`:`<button class="btn sec" onclick="empezarDeCero('${mP}')">Empezar de 0: sacar las compras en 1 pago de este resumen</button>`}</div>` + (limpio ? '' : cardEfectivo(mP, pp, ep)); }
   return `
   ${cerrado}
   ${(D.presu||[]).some(p=>p.revisar)?`<div class="aviso" onclick="mesPresu='${((D.presu||[]).filter(p=>p.revisar).map(p=>p.mes).sort().pop())}';ir('mes')">Llegaron facturas de servicios con algo para revisar en la pestaña Mes. Tocá acá.</div>`:''}
   ${rev?`<div class="aviso" onclick="ir('compras')">Tenés ${rev} ${rev===1?'compra':'compras'} para revisar (cuotas o de quién es). Tocá acá.</div>`:''}
-  <div class="card"><h2>Resumen de ${mesNom(mA)}</h2>
+  <div class="card"><h2>Resumen que se paga en ${mesNom(mA)}</h2><div class="muted">${rangoTxt(mA)}</div>
     <div class="big">${fmt(t.ars)}</div>${t.usd?`<div class="muted">${dolarTj()?`Incluye ${usd(t.usd)} pasados a pesos con el dólar tarjeta (${fmt2(dolarTj())})`:`+ ${usd(t.usd)} (falta el dólar tarjeta, ponelo en Ajustes)`}</div>`:''}
     ${D.tarjetas.map(tj=>{ const pc=proxCierre(tj.id); return `<div class="row"><span>${tj.nombre} ${tj.ultimos4}<br><span class="muted">vence ${pc?fechaCorta(pc.vence):'-'}${t.usdTarjeta[tj.id]?` · incluye ${usd(t.usdTarjeta[tj.id])}`:''}</span></span><b>${fmt(t.porTarjeta[tj.id]||0)}</b></div>`;}).join('')}
     <div class="row"><span class="muted">En cuotas</span><span>${fmt(t.cuotas)}</span></div>
@@ -369,7 +381,7 @@ function vInicio(){
   ${cardEfectivo(mA, pend, e)}`;
 }
 function cardEfectivo(mA, pend, e){
-  return `<div class="card"><h2>Efectivo para la Visa de ${mesNom(mA)}</h2>
+  return `<div class="card"><h2>Efectivo para la Visa que se paga en ${mesNom(mA)}</h2>
     <div class="row"><span>Compras en 1 pago</span><b>${fmt(e.total)}</b></div>
     <div class="row"><span>Ya apartaste</span><b class="verde">${fmt(e.apartado)}</b></div>
     ${e.sobra>0?`<div class="row"><span>Te sobran</span><b class="verde">${fmt(e.sobra)}</b></div>`:`<div class="row"><span>Te falta apartar</span><b class="${e.falta?'rojo':'verde'}">${fmt(e.falta)}</b></div>`}
@@ -413,12 +425,12 @@ function vCompras(){
   let h = '';
   if (rev.length) h += `<div class="sec-tit">Para revisar: ¿en cuotas? ¿de quién es?</div><div class="card">${rev.map(c=>itemHTML(c, c.primer_mes)).join('')}</div>`;
   meses.forEach(m => {
-    const l = delMes(m, c=>!c.revisar && (!esCuota(c) || (c.primer_mes===m && !viejo(c))) && esUnPagoVisible(c,m)).sort((a,b)=>b.fecha.localeCompare(a.fecha));
-    const nota = mesLimpio(m) ? `<div class="muted" style="padding-top:6px">Las compras en 1 pago de ${mesNom(m)} las sacaste de la vista. <span class="chip" onclick="limpiarMes('${m}', false)">volver a mostrarlas</span></div>` : '';
-    h += `<div class="sec-tit">Compras del resumen de ${mesNom(m)}</div><div class="card">${l.length?l.map(c=>itemHTML(c,m)).join(''):'<div class="muted">Todavía nada.</div>'}${nota}</div>`;
+    const l = delMes(m, c=>!c.revisar && (!esCuota(c) || (c.primer_mes===m && !viejo(c) && m>=mA)) && esUnPagoVisible(c,m)).sort((a,b)=>b.fecha.localeCompare(a.fecha));
+    const nota = mesLimpio(m) ? `<div class="muted" style="padding-top:6px">Las compras en 1 pago de este resumen las sacaste de la vista. <span class="chip" onclick="limpiarMes('${m}', false)">volver a mostrarlas</span></div>` : '';
+    h += `<div class="sec-tit">Se pagan en ${mesNom(m)} · ${rangoTxt(m)}</div><div class="card">${l.length?l.map(c=>itemHTML(c,m)).join(''):(nota?'':'<div class="muted">Todavía nada.</div>')}${nota}</div>`;
   });
   const todas = D.compras.filter(c=>esCuota(c) && cuotaEn(c,mA)>0 && (viejo(c) || c.primer_mes<mA)).sort((a,b)=>b.monto_cuota-a.monto_cuota);
-  if (todas.length) h += `<div class="sec-tit">Cuotas que ya venías pagando</div><div class="card">${todas.map(c=>itemHTML(c,mA)).join('')}</div>`;
+  if (todas.length) h += `<div class="sec-tit">Cuotas que venís pagando</div><div class="card">${todas.map(c=>itemHTML(c,mA)).join('')}</div>`;
   if (futuras.length) h += `<div class="sec-tit">Más adelante</div><div class="card">${futuras.map(c=>itemHTML(c,c.primer_mes)).join('')}</div>`;
   return h;
 }
@@ -496,6 +508,7 @@ function vMes(){
     <button class="chip" onclick="mesPresu='${ant}';render()">‹ ${mesNom(ant)}</button>
     <b style="text-transform:capitalize">${mesNom(m)} ${m.slice(0,4)}</b>
     <button class="chip" onclick="mesPresu='${addMes(m,1)}';render()">${mesNom(addMes(m,1))} ›</button></div>
+  ${m>=PRIMER_MES_APP?`<div class="muted" style="margin:-4px 4px 10px">Las tarjetas de ${mesNom(m)} son lo que pagás en ${mesNom(m)}: ${rangoTxt(m)}.</div>`:''}
   <div class="card"><h2>Saldo del mes</h2>
     <div class="big ${r.saldo<0?'rojo':'verde'}">${fmt(r.saldo)}</div>
     <div class="muted">${fmt(r.porDia)} por día (${r.dias} días)</div>
@@ -542,7 +555,7 @@ function vFamilia(){
     const devs = D.devoluciones.filter(x=>(x.de_quien||'hermana')===p.id).sort((a,b)=>b.fecha.localeCompare(a.fecha));
     return `<div class="card"><h2>${esc(p.nombre)} te debe</h2>
       <div class="big" style="color:var(--her)">${fmt(Math.max(0,d.debeYa))}</div>
-      <div class="muted">${d.debeYa>0.5 ? `de tu resumen de ${mesNom(mA)}, que ya cerró${d.debeYa-d.cuotasMes>0.5?' (incluye meses anteriores)':''}` : (()=>{ const pc=proxCierre(D.tarjetas[0].id); return `Está al día. Lo de ${mesNom(addMes(mA,1))} se suma cuando cierre la tarjeta${pc?', alrededor del '+fechaCorta(pc.cierre):''}.`; })()}</div>
+      <div class="muted">${d.debeYa>0.5 ? `del resumen que se paga en ${mesNom(mA)}, que ya cerró${d.debeYa-d.cuotasMes>0.5?' (incluye meses anteriores)':''}` : (()=>{ const pc=proxCierre(D.tarjetas[0].id); return `Está al día. Lo de ${mesNom(addMes(mA,1))} se suma cuando cierre la tarjeta${pc?', alrededor del '+fechaCorta(pc.cierre):''}.`; })()}</div>
       <div class="row"><span class="muted">Contando las cuotas que vienen</span><span>${fmt(d.debe)}</span></div>
       <div class="row"><span class="muted">Ya te devolvió</span><span>${fmt(d.dev)}</span></div>
       <button class="btn" onclick="abrirDevolucion('${p.id}')">Me pagó</button>
@@ -559,7 +572,7 @@ function renombrarPersona(id){ const p=familia().find(x=>x.id===id); pedir('Nuev
 function vAjustes(){
   const mA = mesAbierto();
   return `<div class="card"><h2>Tope de cuotas por mes</h2><div class="row"><span>${D.config.tope_mensual?fmt(Number(D.config.tope_mensual)):'Sin tope'}</span><button class="chip" onclick="editarTope()">cambiar</button></div></div>
-  <div class="card"><h2>Efectivo suelto para ${mesNom(mA)}</h2>
+  <div class="card"><h2>Efectivo suelto para la Visa que se paga en ${mesNom(mA)}</h2>
     <div class="muted">Plata que ya guardaste y no marcaste en ninguna compra.</div>
     <div class="row"><span>${fmt(D.config.efectivo_mes===mA?Number(D.config.efectivo_suelto||0):0)}</span><button class="chip" onclick="editarSuelto()">cambiar</button></div></div>
   <div class="card"><h2>Dólar tarjeta</h2>
@@ -611,7 +624,7 @@ function pintarForm(){
     <label>Fecha</label><input id="f-fecha" type="date" value="${c.fecha}" onchange="fCampo('fecha',this.value);form_().c.primer_mes=null;pintarCuota()">
     <label>Moneda</label><div class="seg">${['ARS','USD'].map(m=>`<button class="${c.moneda===m?'on':''}" onclick="setF('moneda','${m}')">${m==='ARS'?'Pesos':'Dólares'}</button>`).join('')}</div>
     ${vaAlEfectivo({...c, cuotas:c.cuotas}) && !viejo(c) ? `<label>¿La separás en efectivo?</label><div class="seg"><button class="${!c.sin_efectivo?'on':''}" onclick="setF('sin_efectivo',false)">Sí</button><button class="${c.sin_efectivo?'on':''}" onclick="setF('sin_efectivo',true)">No, es suscripción</button></div>` : ''}
-    <div class="muted" style="margin-top:10px">Entra en el resumen de <b>${mesNom(mes)}</b>.</div>
+    <div class="muted" style="margin-top:10px">Entra en el resumen que se paga en <b>${mesNom(mes)}</b>.</div>
     <button class="btn" onclick="guardarForm()">Guardar</button>
     ${nueva?'':'<button class="btn peligro" onclick="borrarForm()">Borrar compra</button>'}
     <button class="btn sec" onclick="cerrar()">Cancelar</button>
