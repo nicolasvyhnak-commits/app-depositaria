@@ -94,7 +94,9 @@ def health(): return {"ok": True}
 @app.get("/api/posiciones", dependencies=[Depends(auth)])
 def posiciones():
     try:
-        return jsonable(client().account.get_balance_and_positions(need("PPI_ACCOUNT")))
+        d = jsonable(client().account.get_balance_and_positions(need("PPI_ACCOUNT")))
+        threading.Thread(target=tj_publicar, args=(d,), daemon=True).start()
+        return d
     except HTTPException: raise
     except Exception as e:
         _ppi["c"] = None
@@ -173,6 +175,63 @@ def _probe():
         log.info("PROBE error: %s", safe(e))
 
 threading.Thread(target=_probe, daemon=True).start()
+
+# ===== Resumen para Mis tarjetas =====
+# Deja en la base de Mis tarjetas una foto de lo invertido (sin claves ni números de cuenta).
+# Solo escribe si está la variable TJ_CLAVE; el pedido público no devuelve datos, solo actualiza la foto.
+import json, urllib.request
+TJ_URL = "https://irvvdmsvksjfojtwegff.supabase.co/rest/v1/rpc/tj_guardar_inversiones"
+TJ_KEY = "sb_publishable_n2UGf82BOx_fAf4ZEp7E6A_Kmr5xBya"
+TJ_ORIGEN = "https://mis-tarjetas.onrender.com"
+_tj = {"t": 0, "res": None}
+
+def _foto(d):
+    def es_usd(c): c = str(c or "").lower(); return "dolar" in c or "usd" in c
+    items = []
+    for g in (d.get("groupedInstruments") or []):
+        for i in (g.get("instruments") or []):
+            if not (i.get("quantity") or 0) and not (i.get("amount") or 0): continue
+            items.append({"ticker": i.get("ticker"), "desc": i.get("description") or "", "grupo": g.get("name") or "",
+                          "moneda": "USD" if es_usd(i.get("currency")) else "ARS",
+                          "cantidad": i.get("quantity") or 0, "monto": i.get("amount") or 0})
+    efectivo = []
+    for g in (d.get("groupedAvailability") or []):
+        for a in (g.get("availability") or []):
+            if a.get("settlement") == "INMEDIATA" and (a.get("amount") or 0) > 0:
+                efectivo.append({"moneda": "USD" if a.get("symbol") == "USD" else "ARS", "monto": a.get("amount")})
+    return {"items": items, "efectivo": efectivo, "fuente": "PPI"}
+
+def tj_publicar(d=None):
+    clave = os.environ.get("TJ_CLAVE")
+    if not clave: return "sin_clave"
+    with lock:
+        if time.time() - _tj["t"] < 10 * 60: return _tj["res"] or "reciente"
+        _tj["t"] = time.time()
+    try:
+        if d is None: d = jsonable(client().account.get_balance_and_positions(need("PPI_ACCOUNT")))
+        body = json.dumps({"p_clave": clave, "p_datos": _foto(d)}).encode()
+        req = urllib.request.Request(TJ_URL, data=body, method="POST", headers={"apikey": TJ_KEY, "Authorization": "Bearer " + TJ_KEY, "Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=20) as r:
+            res = json.loads(r.read().decode() or '""')
+        _tj["res"] = res
+        log.info("Mis tarjetas: foto de inversiones %s", res)
+        return res
+    except Exception as e:
+        _tj["t"] = 0
+        log.error("Mis tarjetas: no pude guardar la foto: %s", safe(e))
+        return "error"
+
+def _cors(r):
+    r.headers["Access-Control-Allow-Origin"] = TJ_ORIGEN
+    r.headers["Access-Control-Allow-Methods"] = "POST, OPTIONS"
+    return r
+
+@app.options("/api/publicar-ahorros")
+def publicar_opt(): return _cors(Response(status_code=204))
+
+@app.post("/api/publicar-ahorros")
+def publicar_ahorros():
+    return _cors(JSONResponse({"resultado": tj_publicar()}))
 
 LOGIN = """<!doctype html><html lang=es><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name=apple-mobile-web-app-capable content=yes><meta name=mobile-web-app-capable content=yes><meta name=apple-mobile-web-app-title content="Mi Cartera">
