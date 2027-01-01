@@ -386,9 +386,13 @@ function rubroDe(x){
   (D.rubros||[]).forEach(r => { if (n.includes(' '+r.patron+' ') && (!mejor || r.patron.length > mejor.patron.length)) mejor = r; });
   return mejor ? mejor.rubro : 'revisar';
 }
+// El mes de Gastos sigue el período de la Visa: "enero" va del día siguiente al cierre de diciembre al cierre de enero.
+function periodoGastos(m){ const t=D.tarjetas[0].id; return {desde: diaSig(cierreDe(t, m)), hasta: cierreDe(t, addMes(m,1))}; }
+const mesGastosHoy = () => addMes(mesAbierto(), -1);
 function gastosDe(m){
-  const deb = (D.debitos||[]).filter(d=>d.fecha.slice(0,7)===m && d.monto>0).map(d=>({tabla:'tj_debitos', id:d.id, fecha:d.fecha, comercio:d.comercio, monto:d.monto, rubro:d.rubro, origen:'Débito'}));
-  const tar = D.compras.filter(c=>c.fecha && c.fecha.slice(0,7)===m && !esFam(c) && !esCuota(c) && c.monto_cuota>0).map(c=>{ const tj=D.tarjetas.find(t=>t.id===c.tarjeta_id)||{nombre:'',ultimos4:''};
+  const p = periodoGastos(m), enPer = f => f && f>=p.desde && f<=p.hasta;
+  const deb = (D.debitos||[]).filter(d=>enPer(d.fecha) && d.monto>0).map(d=>({tabla:'tj_debitos', id:d.id, fecha:d.fecha, comercio:d.comercio, monto:d.monto, rubro:d.rubro, origen:'Débito'}));
+  const tar = D.compras.filter(c=>enPer(c.fecha) && !esFam(c) && !esCuota(c) && c.monto_cuota>0).map(c=>{ const tj=D.tarjetas.find(t=>t.id===c.tarjeta_id)||{nombre:'',ultimos4:''};
     return {tabla:'tj_compras', id:c.id, fecha:c.fecha, comercio:c.comercio, monto:c.monto_cuota*c.cuotas*aPesos(c), usd:c.moneda==='USD'?c.monto_cuota*c.cuotas:0, rubro:c.rubro, origen:`${tj.nombre.replace(/^BBVA /,'')} ${tj.ultimos4}`}; });
   return deb.concat(tar).map(g=>({...g, r:rubroDe(g)})).sort((a,b)=>b.fecha.localeCompare(a.fecha));
 }
@@ -398,13 +402,13 @@ function gastoHTML(g, botones){
     <div style="text-align:right"><b>${fmt(g.monto)}</b>${g.usd?`<div class="muted">${usd(g.usd)}</div>`:''}</div></div>`;
 }
 function vGastos(){
-  const m = gastosMes || hoy().slice(0,7), l = gastosDe(m);
+  const m = gastosMes || mesGastosHoy(), l = gastosDe(m), per = periodoGastos(m);
   const tot = l.reduce((s,g)=>s+g.monto,0), por = {}; l.forEach(g=>por[g.r]=(por[g.r]||0)+g.monto);
   const rev = l.filter(g=>g.r==='revisar');
   let h = `<div class="card"><div class="row"><button class="chip" onclick="gastosMes='${addMes(m,-1)}';render()">‹ ${mesNom(addMes(m,-1))}</button><h2 style="margin:0">Gastos de ${mesNom(m)}</h2><button class="chip" onclick="gastosMes='${addMes(m,1)}';render()">${mesNom(addMes(m,1))} ›</button></div>
-    <div class="big">${fmt(tot)}</div>
+    <div class="muted">compras del ${fechaCorta(per.desde)} al ${fechaCorta(per.hasta)}</div><div class="big">${fmt(tot)}</div>
     ${RUBROS.filter(([k])=>por[k]).map(([k,i,t])=>`<div class="row"><span>${i} ${t}</span><b class="${k==='revisar'?'rojo':''}">${fmt(por[k])}</b></div><div class="bar"><div style="width:${tot?por[k]/tot*100:0}%"></div></div>`).join('') || '<div class="muted">Todavía no hay gastos este mes.</div>'}
-    <div class="muted" style="padding-top:8px">Junta lo que pagás con débito y las compras en 1 pago de tus tarjetas, por fecha de compra. Las compras en cuotas y lo de tu familia no entran. Esto no cambia los totales de las tarjetas ni la pestaña Mes.</div></div>`;
+    <div class="muted" style="padding-top:8px">Junta lo que pagás con débito y las compras en 1 pago de tus tarjetas. Cada mes va del día siguiente al cierre de la Visa hasta el cierre siguiente. Las compras en cuotas y lo de tu familia no entran. Esto no cambia los totales de las tarjetas ni la pestaña Mes.</div></div>`;
   if (rev.length) h += `<div class="sec-tit">A revisar: ¿dónde va cada una?</div><div class="card">${rev.map(g=>gastoHTML(g,true)).join('')}<div class="muted" style="padding-top:8px">Cuando elegís, me acuerdo de ese comercio para la próxima.</div></div>`;
   RUBROS.slice(0,3).forEach(([k,i,t]) => { const x=l.filter(g=>g.r===k); if (x.length) h += `<div class="sec-tit">${i} ${t}</div><div class="card">${x.map(g=>gastoHTML(g,false)).join('')}</div>`; });
   return h;
