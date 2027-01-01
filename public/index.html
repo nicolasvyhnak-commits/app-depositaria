@@ -656,12 +656,77 @@ function vFamilia(){
       <div class="row"><span class="muted">Contando las cuotas que vienen</span><span>${fmt(d.debe)}</span></div>
       <div class="row"><span class="muted">Ya te devolvió</span><span>${fmt(d.dev)}</span></div>
       <button class="btn" onclick="abrirDevolucion('${p.id}')">Me pagó</button>
+      <button class="btn sec" onclick="compartirFamilia('${p.id}')">Mandarle el resumen (imagen)</button>
       <div class="sec-tit" style="margin-left:0">Compras</div>
       ${comp.length?comp.map(c=>itemHTML(c, cuotaEn(c,mA)?mA:c.primer_mes)).join(''):`<div class="muted">Todavía no hay. Cuando cargues una, elegí "${esc(p.nombre)}".</div>`}
       ${devs.length?`<div class="sec-tit" style="margin-left:0">Lo que te devolvió</div>${devs.map(x=>`<div class="row"><span>${fechaCorta(x.fecha)} ${esc(x.nota||'')}</span><span>${fmt(x.monto)} <span class="chip" onclick="borrarDev('${x.id}')">borrar</span></span></div>`).join('')}`:''}
       <div style="text-align:right;margin-top:8px"><span class="chip" onclick="renombrarPersona('${p.id}')">cambiar nombre</span></div>
     </div>`;
   }).join('') + `<button class="btn sec" onclick="agregarPersona()">+ Agregar a alguien de la familia</button>`;
+}
+// ===== Resumen en imagen para mandarle a alguien de la familia =====
+function datosFamilia(pid){
+  const mA = mesFamilia(), d = deudaDe(pid), p = familia().find(x=>x.id===pid) || {nombre:''};
+  const filas = D.compras.filter(c=>c.de_quien===pid && c.moneda!=='USD' && cuotaEn(c,mA)>0).sort((a,b)=>a.fecha.localeCompare(b.fecha))
+    .map(c=>({comercio:c.comercio, fecha:c.fecha, det: esCuota(c) ? `cuota ${nroCuota(c,mA)} de ${c.cuotas}` : '1 pago', monto: cuotaEn(c,mA)}));
+  const previo = Math.max(0, d.hastaAhora - d.cuotasMes);
+  return {nombre:p.nombre, mes:mA, vence: venceDe(D.tarjetas[0].id, mA), filas, cuotasMes:d.cuotasMes, previo, dev:d.dev, paga:Math.max(0,d.debeYa), despues:Math.max(0, d.total - d.hastaAhora)};
+}
+function dibujarFamilia(x){
+  const W=1080, pad=64, fila=92, n=x.filas.length;
+  const k = 2 + (x.previo>0.5?1:0) + (x.dev>0.5?1:0);
+  const H = 540 + n*fila + 50 + 70*k + 24 + (x.despues>0.5?56:0) + 100;
+  const cv=document.createElement('canvas'); cv.width=W; cv.height=H; const g=cv.getContext('2d');
+  const verde='#14532d', gris='#5b6472', txt='#111827', F='system-ui,-apple-system,Segoe UI,Roboto,sans-serif';
+  g.fillStyle='#ffffff'; g.fillRect(0,0,W,H);
+  g.fillStyle=verde; g.fillRect(0,0,W,230);
+  g.fillStyle='#fff'; g.font=`600 44px ${F}`; g.fillText(`Tarjeta · ${x.nombre}`, pad, 96);
+  g.font=`32px ${F}`; g.globalAlpha=.85; g.fillText(`Resumen que se paga en ${mesNom(x.mes)} · vence el ${fechaCorta(x.vence)}`, pad, 160); g.globalAlpha=1;
+  let y=320; g.fillStyle=gris; g.font=`32px ${F}`; g.fillText('Te toca pagar', pad, y);
+  g.fillStyle=verde; g.font=`700 96px ${F}`; g.fillText(fmt(x.paga), pad, y+100);
+  y += 190; g.fillStyle=txt; g.font=`600 34px ${F}`; g.fillText(`Tus compras en el resumen de ${mesNom(x.mes)}`, pad, y); y += 30;
+  const linea = yy => { g.strokeStyle='#e5e7eb'; g.lineWidth=2; g.beginPath(); g.moveTo(pad,yy); g.lineTo(W-pad,yy); g.stroke(); };
+  const derecha = (t, yy, font, color) => { g.font=font; g.fillStyle=color; g.fillText(t, W-pad-g.measureText(t).width, yy); };
+  const corta = (t, max) => { g.font=`34px ${F}`; let s=t; while (g.measureText(s).width>max && s.length>3) s=s.slice(0,-2); return s===t?t:s+'…'; };
+  x.filas.forEach(f => { y += fila; linea(y-fila+22);
+    g.fillStyle=txt; g.font=`34px ${F}`; g.fillText(corta(f.comercio, 600), pad, y-24);
+    g.fillStyle=gris; g.font=`26px ${F}`; g.fillText(`${fechaCorta(f.fecha)} · ${f.det}`, pad, y+10);
+    derecha(fmt(f.monto), y-10, `600 36px ${F}`, txt); });
+  y += 50; linea(y-20);
+  const renglon = (t, v, color) => { y += 70; g.fillStyle=gris; g.font=`32px ${F}`; g.fillText(t, pad, y); derecha(v, y, `600 34px ${F}`, color||txt); };
+  renglon(`Cuotas de ${mesNom(x.mes)}`, fmt(x.cuotasMes));
+  if (x.previo>0.5) renglon('De resúmenes anteriores', fmt(x.previo));
+  if (x.dev>0.5) renglon('Ya me pasaste', '-'+fmt(x.dev), verde);
+  y += 24; linea(y); renglon('Total a pagar', fmt(x.paga), verde);
+  if (x.despues>0.5) { y += 56; g.fillStyle=gris; g.font=`28px ${F}`; g.fillText(`Después te quedan ${fmt(x.despues)} en cuotas de los meses que vienen.`, pad, y); }
+  g.fillStyle='#9ca3af'; g.font=`24px ${F}`; g.fillText(`Actualizado al ${fechaCorta(hoy())}`, pad, H-40);
+  return cv;
+}
+let imgFam = null;
+async function compartirFamilia(pid){
+  const x = datosFamilia(pid);
+  if (!x.filas.length && x.paga<0.5) return toast('No hay nada para cobrarle este mes');
+  const cv = dibujarFamilia(x);
+  const blob = await new Promise(r=>cv.toBlob(r,'image/png')); if (!blob) return toast('No pude armar la imagen');
+  imgFam = {blob, nombre:`resumen-${(x.nombre||'familia').toLowerCase().replace(/[^a-z0-9]+/g,'-')}-${x.mes}.png`, titulo:`Resumen de tarjeta · ${x.nombre}`};
+  const d=document.createElement('div'); d.id='sheet';
+  d.innerHTML=`<div class="sheet-bg" onclick="if(event.target===this)cerrar()"><div class="sheet"><h3>Así le llega a ${esc(x.nombre)}</h3>
+    <img src="${URL.createObjectURL(blob)}" alt="Resumen para ${esc(x.nombre)}" style="width:100%;border:1px solid var(--borde);border-radius:10px;max-height:60vh;object-fit:contain;background:#fff">
+    <button class="btn" onclick="mandarImgFam()">Mandar</button><button class="btn sec" onclick="guardarImgFam()">Guardar en el celular</button><button class="btn sec" onclick="cerrar()">Cerrar</button></div></div>`;
+  cerrar(); document.body.appendChild(d);
+}
+async function mandarImgFam(){
+  if (!imgFam) return;
+  const file = new File([imgFam.blob], imgFam.nombre, {type:'image/png'});
+  try {
+    if (navigator.canShare && navigator.canShare({files:[file]})) { await navigator.share({files:[file], title:imgFam.titulo}); return; }
+  } catch(e) { if (e && e.name==='AbortError') return; }
+  guardarImgFam();
+}
+function guardarImgFam(){
+  if (!imgFam) return;
+  const a=document.createElement('a'); a.href=URL.createObjectURL(imgFam.blob); a.download=imgFam.nombre; document.body.appendChild(a); a.click(); a.remove();
+  toast('Imagen guardada. Mandala por WhatsApp desde tus fotos o archivos.');
 }
 function agregarPersona(){ pedir('¿Cómo se llama?', '', async v=>{ v=(v||'').trim(); if(!v) return; const id='p'+Date.now().toString(36); await store.config('familia', [...familia(), {id, nombre:v}]); }, 'text'); }
 function renombrarPersona(id){ const p=familia().find(x=>x.id===id); pedir('Nuevo nombre', p.nombre, async v=>{ v=(v||'').trim(); if(!v) return; await store.config('familia', familia().map(x=>x.id===id?{...x,nombre:v}:x)); }, 'text'); }
